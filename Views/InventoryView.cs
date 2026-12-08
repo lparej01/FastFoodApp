@@ -253,6 +253,7 @@ public class InventoryView : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        AppThemeHelper.AplicarTemaAPagina(this);
         await CargarInventario();
     }
 

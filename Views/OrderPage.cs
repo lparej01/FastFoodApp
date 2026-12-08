@@ -420,6 +420,7 @@ public class OrderPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        AppThemeHelper.AplicarTemaAPagina(this);
         CargarTasaGuardada();
         _platosDisponibles = await _databaseService.GetPlatosAsync();
         _platoPicker.ItemsSource = _platosDisponibles;

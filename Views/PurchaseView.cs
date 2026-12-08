@@ -158,4 +158,10 @@ public class PurchaseView : ContentPage
             insumoPicker.ItemsSource = await _databaseService.GetInventoryItemsAsync();
         };
     }
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        AppThemeHelper.AplicarTemaAPagina(this);
+       
+    }
 }

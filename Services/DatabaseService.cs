@@ -463,4 +463,17 @@ public class DatabaseService
 
         return (true, mensaje);
     }
+    public async Task<User?> ValidateUserAsync(string usuario, string clave)
+    {
+        await Init();
+
+        string entrada = (usuario ?? string.Empty).Trim();
+        string pass = clave ?? string.Empty;
+
+        var usuarios = await _database.Table<User>().ToListAsync();
+        return usuarios.FirstOrDefault(u =>
+            (string.Equals(u.Correo?.Trim(), entrada, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(u.Nombre?.Trim(), entrada, StringComparison.OrdinalIgnoreCase)) &&
+            u.Password == pass);
+    }
 }

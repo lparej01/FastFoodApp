@@ -123,4 +123,11 @@ public class RecoverPasswordPage : ContentPage
             _guardarButton.IsEnabled = true;
         }
     }
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        AppThemeHelper.AplicarTemaAPagina(this);
+      
+    }
+
 }

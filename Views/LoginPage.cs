@@ -1,116 +1,174 @@
 ﻿using FastFoodApp.Services;
-using FastFoodApp.Models;
+using Microsoft.Maui.Storage;
 
 namespace FastFoodApp.Views;
 
 public class LoginPage : ContentPage
 {
     private readonly DatabaseService _databaseService;
+    private readonly Label _lblTituloLogin;
+    private readonly Label _lblTituloPosterior;
+    private readonly Entry _usuarioEntry;
+    private readonly Entry _claveEntry;
+
+    private readonly Color _fondoPagina = Color.FromArgb("#121212");
+    private readonly Color _fondoCampo = Color.FromArgb("#1E1E1E");
+    private readonly Color _bordeCampo = Color.FromArgb("#3A3A3A");
+    private readonly Color _textoPrincipal = Colors.White;
+    private readonly Color _textoSecundario = Color.FromArgb("#CCCCCC");
+    private readonly Color _placeholderColor = Color.FromArgb("#9E9E9E");
 
     public LoginPage(DatabaseService databaseService)
     {
         _databaseService = databaseService;
-        Title = "Iniciar Sesión - FastFoodApp";
+        Title = "Acceso";
+        BackgroundColor = _fondoPagina;
 
-        var emailEntry = new Entry
+        _lblTituloLogin = new Label
         {
-            Placeholder = "Correo electronico",
-            Keyboard = Keyboard.Email
+            Text = "Inicio de sesión",
+            FontSize = 26,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = _textoPrincipal
         };
 
-        var passwordEntry = new Entry
+        _lblTituloPosterior = new Label
+        {
+            Text = "Pollos Parejo",
+            FontSize = 15,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = _textoSecundario,
+            HorizontalOptions = LayoutOptions.Center,
+            HorizontalTextAlignment = TextAlignment.Center
+        };
+
+        _usuarioEntry = new Entry
+        {
+            Placeholder = "Usuario",
+            PlaceholderColor = _placeholderColor,
+            TextColor = _textoPrincipal,
+            BackgroundColor = _fondoCampo,
+            FontAttributes = FontAttributes.Bold
+        };
+
+        _claveEntry = new Entry
         {
             Placeholder = "Contraseña",
+            PlaceholderColor = _placeholderColor,
+            TextColor = _textoPrincipal,
+            BackgroundColor = _fondoCampo,
             IsPassword = true
         };
 
-        var loginButton = new Button
+        var btnEntrar = new Button
         {
             Text = "Ingresar",
-            BackgroundColor = Colors.DarkOrange,
+            BackgroundColor = Colors.ForestGreen,
             TextColor = Colors.White,
-            FontAttributes = FontAttributes.Bold
+            FontAttributes = FontAttributes.Bold,
+            FontSize = 16,
+            HeightRequest = 50
         };
 
-        loginButton.Clicked += async (sender, e) =>
+        btnEntrar.Clicked += async (_, _) =>
         {
-            string email = emailEntry.Text?.Trim() ?? string.Empty;
-            string password = passwordEntry.Text?.Trim() ?? string.Empty;
+            string usuario = (_usuarioEntry.Text ?? string.Empty).Trim();
+            string clave = _claveEntry.Text ?? string.Empty;
 
-            if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password))
+            if (string.IsNullOrWhiteSpace(usuario) || string.IsNullOrWhiteSpace(clave))
             {
-                await DisplayAlert("Advertencia", "Por favor, ingresa el correo y la contraseña.", "OK");
+                await DisplayAlert("Campos requeridos", "Ingresa tu usuario y contraseña.", "OK");
                 return;
             }
 
-            // Validar contra nuestra base de datos SQLite
-            User usuarioEncontrado = await _databaseService.LoginAsync(email, password);
-
-            if (usuarioEncontrado != null)
+            var usuarioValido = await _databaseService.ValidateUserAsync(usuario, clave);
+            if (usuarioValido is null)
             {
-                await DisplayAlert("Éxito", $"Bienvenido, {usuarioEncontrado.Nombre}", "OK");
+                await DisplayAlert("Acceso denegado", "Usuario o contraseña incorrectos.", "OK");
+                return;
+            }
 
+            if (Preferences.Default.Get(ConfigPage.KeyRecordarUsuario, true))
+            {
+                Preferences.Default.Set(ConfigPage.KeyUsuarioPredeterminado, usuario);
+            }
 
-                // Redirigimos al Menú Principal pasando el servicio de base de datos
+            if (Application.Current is not null)
+            {
                 Application.Current.MainPage = new NavigationPage(new MainPage(_databaseService));
             }
-            else
+        };
+
+        Content = new ScrollView
+        {
+            BackgroundColor = _fondoPagina,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Always,
+            Content = new VerticalStackLayout
             {
-                await DisplayAlert("Error", "Correo o contraseña incorrectos.", "OK");
+                Padding = 28,
+                Spacing = 14,
+                VerticalOptions = LayoutOptions.Center,
+                BackgroundColor = _fondoPagina,
+                Children =
+                {
+                    _lblTituloLogin,
+                    _lblTituloPosterior,
+                    new BoxView { HeightRequest = 1, BackgroundColor = _bordeCampo, Margin = new Thickness(0, 6) },
+                    new Label
+                    {
+                        Text = "Usuario",
+                        FontSize = 14,
+                        TextColor = _textoSecundario
+                    },
+                    _usuarioEntry,
+                    new Label
+                    {
+                        Text = "Contraseña",
+                        FontSize = 14,
+                        TextColor = _textoSecundario
+                    },
+                    _claveEntry,
+                    btnEntrar
+                }
             }
         };
 
-        var registerButton = new Button
-        {
-            Text = "Crear cuenta",
-            BackgroundColor = Colors.Transparent,
-            TextColor = Colors.ForestGreen,
-            FontAttributes = FontAttributes.Bold
-        };
-        registerButton.Clicked += async (_, _) =>
-        {
-            await Navigation.PushAsync(new RegisterPage(_databaseService));
-        };
-
-        var recoverButton = new Button
-        {
-            Text = "¿Olvidaste tu contraseña?",
-            BackgroundColor = Colors.Transparent,
-            TextColor = Colors.DarkBlue
-        };
-        recoverButton.Clicked += async (_, _) =>
-        {
-            await Navigation.PushAsync(new RecoverPasswordPage(_databaseService));
-        };
-
-        Content = new VerticalStackLayout
-        {
-            Padding = 40,
-            Spacing = 20,
-            VerticalOptions = LayoutOptions.Center,
-            Children =
-            {
-                new Label
-                {
-                    Text = "FastFoodApp 🍔",
-                    FontSize = 28,
-                    FontAttributes = FontAttributes.Bold,
-                    HorizontalOptions = LayoutOptions.Center
-                },
-                new Label
-                {
-                    Text = "Control de Ventas e Inventario",
-                    FontSize = 14,
-                    TextColor = Colors.Gray,
-                    HorizontalOptions = LayoutOptions.Center
-                },
-               new BoxView { HeightRequest = 20 }, // Espaciador
-                emailEntry,
-                passwordEntry,
-                loginButton,
-                registerButton,
-                recoverButton
-            }
-        };
+        AplicarConfiguracionVisual();
     }
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        AplicarConfiguracionVisual();
+        AppThemeHelper.AplicarTemaAPagina(this);
+    }
+
+    private void AplicarConfiguracionVisual()
+    {
+        string tituloLogin = Preferences.Default.Get(ConfigPage.KeyTituloLogin, "Inicio de sesión");
+        string alineacionStr = Preferences.Default.Get(ConfigPage.KeyAlineacionLogin, "Center");
+        string tituloPosterior = Preferences.Default.Get(ConfigPage.KeyTituloPosteriorLogin, "Pollos Parejo");
+
+        _lblTituloLogin.Text = tituloLogin;
+        _lblTituloLogin.HorizontalTextAlignment = alineacionStr == "Start"
+            ? TextAlignment.Start
+            : TextAlignment.Center;
+        _lblTituloLogin.HorizontalOptions = alineacionStr == "Start"
+            ? LayoutOptions.Start
+            : LayoutOptions.Center;
+
+        _lblTituloPosterior.Text = tituloPosterior;
+
+        bool recordarUsuario = Preferences.Default.Get(ConfigPage.KeyRecordarUsuario, true);
+        if (recordarUsuario && string.IsNullOrWhiteSpace(_usuarioEntry.Text))
+        {
+            string usuarioGuardado = Preferences.Default.Get(ConfigPage.KeyUsuarioPredeterminado, string.Empty);
+            if (!string.IsNullOrWhiteSpace(usuarioGuardado))
+            {
+                _usuarioEntry.Text = usuarioGuardado;
+            }
+        }
+    }
+   
+
 }
