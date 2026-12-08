@@ -31,6 +31,8 @@ public class DatabaseService
             await _database.CreateTableAsync<OrderDetail>();
             await _database.CreateTableAsync<PurchaseItem>();
 
+
+
             // Crear usuario Administrador por defecto si la tabla está vacía
             var adminCheck = await _database.Table<User>().CountAsync();
             if (adminCheck == 0)
@@ -374,5 +376,91 @@ public class DatabaseService
     {
         await Init();
         return await _database.DeleteAsync(recipe);
+    }
+    public async Task<(bool Exito, string Mensaje)> ConfirmarPedidoYDescontarStockAsync(
+    Order pedido,
+    List<OrderDetail> detalles)
+    {
+        await Init();
+
+        if (detalles == null || detalles.Count == 0)
+            return (false, "El pedido no tiene platos agregados.");
+
+        var inventario = await GetInventoryItemsAsync();
+        var inventarioPorId = inventario.ToDictionary(i => i.Id);
+
+        // Acumular cuánto insumo total requiere el pedido según las recetas de cada plato
+        var requerimientoTotalPorInsumo = new Dictionary<int, decimal>();
+
+        foreach (var detalle in detalles)
+        {
+            var recetasPlato = await GetRecipesByMenuItemIdAsync(detalle.MenuItemId);
+            foreach (var receta in recetasPlato)
+            {
+                decimal totalNecesario = receta.CantidadRequerida * detalle.Cantidad;
+                if (requerimientoTotalPorInsumo.ContainsKey(receta.InventoryItemId))
+                    requerimientoTotalPorInsumo[receta.InventoryItemId] += totalNecesario;
+                else
+                    requerimientoTotalPorInsumo[receta.InventoryItemId] = totalNecesario;
+            }
+        }
+
+        // Validar que haya suficiente stock antes de guardar el pedido ni descontar
+        foreach (var kvp in requerimientoTotalPorInsumo)
+        {
+            int insumoId = kvp.Key;
+            decimal requerido = kvp.Value;
+
+            if (!inventarioPorId.TryGetValue(insumoId, out var insumo))
+                return (false, $"No se encontró el ingrediente con ID {insumoId} en el inventario.");
+
+            decimal stockDisponible = (decimal)insumo.StockActual;
+            if (stockDisponible < requerido)
+            {
+                return (
+                    false,
+                    $"Stock insuficiente de '{insumo.Nombre}': se requieren {requerido:0.##} {insumo.UnidadMedida} y hay {stockDisponible:0.##} {insumo.UnidadMedida}."
+                );
+            }
+        }
+
+        // Calcular total del pedido y guardar Order
+        pedido.Fecha = DateTime.Now;
+        // Si en OrderDetail el precio se llama PrecioVentaUSD (como en tu OrderPage.cs):
+        pedido.TotalUSD = detalles.Sum(d => d.PrecioVentaUSD * d.Cantidad);
+        await _database.InsertAsync(pedido);
+
+      
+
+
+        // Guardar cada OrderDetail vinculando OrderId
+        foreach (var detalle in detalles)
+        {
+            detalle.OrderId = pedido.Id;
+            await _database.InsertAsync(detalle);
+        }
+
+        // Descontar insumos del almacén y recolectar alertas de stock mínimo
+        var alertasStockMinimo = new List<string>();
+
+        foreach (var kvp in requerimientoTotalPorInsumo)
+        {
+            var insumo = inventarioPorId[kvp.Key];
+            insumo.StockActual = (float)((decimal)insumo.StockActual - kvp.Value);
+            await _database.UpdateAsync(insumo);
+
+            if (insumo.StockActual <= insumo.StockMinimo)
+            {
+                alertasStockMinimo.Add($"• {insumo.Nombre}: quedan {insumo.StockActual:0.##} {insumo.UnidadMedida} (mínimo: {insumo.StockMinimo:0.##})");
+            }
+        }
+
+        string mensaje = $"Pedido #{pedido.Id} confirmado por ${pedido.TotalUSD:F2} USD y stock descontado.";
+        if (alertasStockMinimo.Count > 0)
+        {
+            mensaje += "\n\n⚠️ Alertas de stock bajo/mínimo:\n" + string.Join("\n", alertasStockMinimo);
+        }
+
+        return (true, mensaje);
     }
 }

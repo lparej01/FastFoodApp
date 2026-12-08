@@ -75,7 +75,12 @@ public class RecipePage : ContentPage
         };
         _btnCancelar.Clicked += (_, _) => LimpiarEdicionIngrediente(mantenerPlato: true);
 
-        _listView = new ListView();
+        _listView = new ListView
+        {
+            HeightRequest = 280,
+            HasUnevenRows = true
+        };
+
         _listView.ItemTemplate = new DataTemplate(() =>
         {
             var textCell = new TextCell();

@@ -64,7 +64,12 @@ public class MenuCatalogPage : ContentPage
         };
         _btnCancelar.Clicked += (_, _) => LimpiarFormulario();
 
-        _listView = new ListView();
+        _listView = new ListView
+        {
+            HeightRequest = 320,
+            HasUnevenRows = true
+        };
+
         _listView.ItemTemplate = new DataTemplate(() =>
         {
             var textCell = new TextCell();
@@ -73,7 +78,6 @@ public class MenuCatalogPage : ContentPage
             return textCell;
         });
 
-        // Tocar un elemento de la lista carga sus datos para modificarlo o eliminarlo
         _listView.ItemTapped += (_, e) =>
         {
             if (e.Item is not PlatoMenu plato)
@@ -141,22 +145,25 @@ public class MenuCatalogPage : ContentPage
             await CargarPlatos();
         };
 
-        Content = new VerticalStackLayout
+        Content = new ScrollView
         {
-            Padding = 20,
-            Spacing = 15,
-            Children =
+            Content = new VerticalStackLayout
             {
-                new Label { Text = "Registrar o Modificar Plato", FontAttributes = FontAttributes.Bold, FontSize = 18 },
-                _nombreEntry,
-                _categoriaPicker,
-                _precioEntry,
-                _btnGuardar,
-                _btnEliminar,
-                _btnCancelar,
-                new BoxView { HeightRequest = 1, BackgroundColor = Colors.LightGray },
-                new Label { Text = "Lista de Platos Disponibles", FontAttributes = FontAttributes.Bold, FontSize = 18 },
-                _listView
+                Padding = 20,
+                Spacing = 12,
+                Children =
+                {
+                    new Label { Text = "Registrar o Modificar Plato", FontAttributes = FontAttributes.Bold, FontSize = 18 },
+                    _nombreEntry,
+                    _categoriaPicker,
+                    _precioEntry,
+                    _btnGuardar,
+                    _btnEliminar,
+                    _btnCancelar,
+                    new BoxView { HeightRequest = 1, BackgroundColor = Colors.LightGray },
+                    new Label { Text = "Lista de Platos Disponibles", FontAttributes = FontAttributes.Bold, FontSize = 18 },
+                    _listView
+                }
             }
         };
     }

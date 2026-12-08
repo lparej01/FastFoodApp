@@ -225,13 +225,13 @@ public class OrderPage : ContentPage
             var existente = _carrito.FirstOrDefault(x => x.MenuItemId == platoSeleccionado.Id);
             if (existente != null)
             {
-                existente.Cantidad += cantidad;
+                int nuevaCantidad = existente.Cantidad + cantidad;
                 int index = _carrito.IndexOf(existente);
                 _carrito[index] = new OrderItemDraft
                 {
                     MenuItemId = existente.MenuItemId,
                     NombrePlato = existente.NombrePlato,
-                    Cantidad = existente.Cantidad,
+                    Cantidad = nuevaCantidad,
                     PrecioUnitarioUSD = existente.PrecioUnitarioUSD
                 };
             }

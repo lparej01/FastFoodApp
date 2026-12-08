@@ -1,251 +1,161 @@
-﻿using FastFoodApp.Models;
+﻿using System.Globalization;
+using FastFoodApp.Models;
 using FastFoodApp.Services;
-using System.Globalization;
 
+namespace FastFoodApp.Views;
 
 public class PurchaseView : ContentPage
 {
-    private DatabaseService _databaseService;
-    private Picker _pickerIngredients;
-    private Entry _txtQuantity;
-    private Entry _txtUnitCost;
-    private Label _lblTotalCost;
-    private VerticalStackLayout _historyLayout;
+    private readonly DatabaseService _databaseService;
 
-    // Lista para mantener referencia de los ingredientes en el Picker
-    private List<InventoryItem> _ingredientsList;
+    private readonly Color _fondoPagina = Color.FromArgb("#121212");
+    private readonly Color _fondoCampo = Color.FromArgb("#1E1E1E");
+    private readonly Color _bordeSeparador = Color.FromArgb("#3A3A3A");
+    private readonly Color _textoPrincipal = Colors.White;
+    private readonly Color _textoSecundario = Color.FromArgb("#CCCCCC");
+    private readonly Color _colorPlaceholder = Color.FromArgb("#9E9E9E");
 
     public PurchaseView(DatabaseService databaseService)
     {
         _databaseService = databaseService;
+        Title = "Registro de Compras 🛒";
+        BackgroundColor = _fondoPagina;
 
-        Title = "Registrar Compra";
-        BackgroundColor = Colors.White;
+        var proveedorEntry = new Entry
+        {
+            Placeholder = "Proveedor (ej. Distribuidora Central)",
+            PlaceholderColor = _colorPlaceholder,
+            TextColor = _textoPrincipal,
+            BackgroundColor = _fondoCampo
+        };
 
-        var mainStack = new VerticalStackLayout
+        var insumoPicker = new Picker
         {
-            Spacing = 20,
-            Padding = 20,
-            Children =
+            Title = "Selecciona un insumo o producto",
+            TitleColor = _colorPlaceholder,
+            TextColor = _textoPrincipal,
+            BackgroundColor = _fondoCampo,
+            ItemDisplayBinding = new Binding("Nombre")
+        };
+
+        var cantidadEntry = new Entry
         {
-            CreateHeaderSection(),
-            CreateFormSection(),
-            CreateHistorySection()
-        }
+            Placeholder = "Cantidad comprada (ej. 5)",
+            PlaceholderColor = _colorPlaceholder,
+            TextColor = _textoPrincipal,
+            BackgroundColor = _fondoCampo,
+            Keyboard = Keyboard.Numeric,
+            FontAttributes = FontAttributes.Bold
+        };
+
+        var costoEntry = new Entry
+        {
+            Placeholder = "Costo total USD (ej. 25.00)",
+            PlaceholderColor = _colorPlaceholder,
+            TextColor = _textoPrincipal,
+            BackgroundColor = _fondoCampo,
+            Keyboard = Keyboard.Numeric,
+            FontAttributes = FontAttributes.Bold
+        };
+
+        var btnRegistrar = new Button
+        {
+            Text = "Registrar Compra",
+            BackgroundColor = Colors.RoyalBlue,
+            TextColor = Colors.White,
+            FontAttributes = FontAttributes.Bold,
+            HeightRequest = 48
+        };
+
+        btnRegistrar.Clicked += async (_, _) =>
+        {
+            if (insumoPicker.SelectedItem is not InventoryItem insumo)
+            {
+                await DisplayAlert("Falta insumo", "Selecciona un producto del almacén.", "OK");
+                return;
+            }
+
+            string cantTexto = (cantidadEntry.Text ?? string.Empty).Trim().Replace(',', '.');
+            string costoTexto = (costoEntry.Text ?? string.Empty).Trim().Replace(',', '.');
+
+            if (!decimal.TryParse(cantTexto, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal cantidad) || cantidad <= 0)
+            {
+                await DisplayAlert("Cantidad inválida", "Ingresa una cantidad mayor que 0.", "OK");
+                return;
+            }
+
+            if (!decimal.TryParse(costoTexto, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal costo) || costo < 0)
+            {
+                await DisplayAlert("Costo inválido", "Ingresa un costo válido en USD.", "OK");
+                return;
+            }
+
+            // Actualiza stock del insumo en inventario
+            insumo.StockActual += (float)cantidad;
+            await _databaseService.SaveInventoryItemAsync(insumo);
+
+            proveedorEntry.Text = string.Empty;
+            cantidadEntry.Text = string.Empty;
+            costoEntry.Text = string.Empty;
+            insumoPicker.SelectedItem = null;
+
+            await DisplayAlert("Compra registrada", $"Se sumaron {cantidad:0.##} {insumo.UnidadMedida} a '{insumo.Nombre}'.", "OK");
         };
 
         Content = new ScrollView
         {
-            Content = mainStack
-        };
-
-        // 🚀 Forzamos la carga de datos de inmediato al instanciar la vista
-        _ = LoadDataAsync();
-    }
-
-    protected override async void OnAppearing()
-    {
-        base.OnAppearing();
-        await LoadDataAsync();
-    }
-
-    private View CreateHeaderSection()
-    {
-        return new Label
-        {
-            Text = "Gestión de Compras y Stock",
-            FontSize = 22,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = Colors.DarkSlateGray
-        };
-    }
-
-    private View CreateFormSection()
-    {
-        // Picker de ingredientes
-        _pickerIngredients = new Picker
-        {
-            Title = "Selecciona un ingrediente",
-            TextColor = Colors.Black
-        };
-
-        // Entry para la cantidad comprada
-        _txtQuantity = new Entry
-        {
-            Placeholder = "Cantidad comprada (ej. 5000)",
-            Keyboard = Keyboard.Numeric
-        };
-        _txtQuantity.TextChanged += CalculateTotal;
-
-        // Entry para el costo unitario
-        _txtUnitCost = new Entry
-        {
-            Placeholder = "Costo unitario en USD (ej. 0.05)",
-            Keyboard = Keyboard.Numeric
-        };
-        _txtUnitCost.TextChanged += CalculateTotal;
-
-        // Etiqueta para mostrar el costo total en tiempo real
-        _lblTotalCost = new Label
-        {
-            Text = "Costo Total: $0.00",
-            FontSize = 16,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = Colors.DarkGreen
-        };
-
-        // Botón principal de registro
-        var btnRegister = new Button
-        {
-            Text = "Registrar Compra y Actualizar Stock",
-            BackgroundColor = Colors.DarkBlue,
-            TextColor = Colors.White,
-            CornerRadius = 8
-        };
-        btnRegister.Clicked += OnRegisterClicked;
-
-        return new VerticalStackLayout
-        {
-            Spacing = 15,
-            Children =
+            BackgroundColor = _fondoPagina,
+            Content = new VerticalStackLayout
             {
-                new Label { Text = "Nuevo Registro de Entrada", FontAttributes = FontAttributes.Bold, TextColor = Colors.Gray },
-                _pickerIngredients,
-                _txtQuantity,
-                _txtUnitCost,
-                _lblTotalCost,
-                btnRegister
-            }
-        };
-    }
-
-    private View CreateHistorySection()
-    {
-        _historyLayout = new VerticalStackLayout
-        {
-            Spacing = 10
-        };
-
-        BindableLayout.SetItemsSource(_historyLayout, new List<PurchaseItem>());
-        BindableLayout.SetItemTemplate(_historyLayout, new DataTemplate(() =>
-        {
-            // Creamos las etiquetas
-            var lblName = new Label
-            {
-                FontAttributes = FontAttributes.Bold,
-                TextColor = Colors.Black
-            };
-            lblName.SetBinding(Label.TextProperty, "IngredientName");
-
-            var lblQuantity = new Label
-            {
-                FontSize = 12,
-                TextColor = Colors.DimGray
-            };
-            // Usamos un stringFormat para mostrar la cantidad claramente
-            lblQuantity.SetBinding(Label.TextProperty, new Binding("QuantityPurchased", stringFormat: "Cantidad: {0}"));
-
-            var lblTotal = new Label
-            {
-                FontSize = 12,
-                TextColor = Colors.DarkGreen,
-                FontAttributes = FontAttributes.Bold
-            };
-            lblTotal.SetBinding(Label.TextProperty, new Binding("TotalCost", stringFormat: "Total: ${0:F2}"));
-
-            // Estructura visual de la tarjeta
-            var border = new Border
-            {
-                Stroke = Colors.LightGray,
-                StrokeThickness = 1,
-                BackgroundColor = Color.FromArgb("#F9F9F9"),
-                Padding = 12,
-                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 8 },
-                Content = new VerticalStackLayout
+                Padding = 20,
+                Spacing = 14,
+                BackgroundColor = _fondoPagina,
+                Children =
                 {
-                    Spacing = 4,
-                    Children = { lblName, lblQuantity, lblTotal }
+                    new Label
+                    {
+                        Text = "Registrar Compra de Insumos",
+                        FontSize = 20,
+                        FontAttributes = FontAttributes.Bold,
+                        TextColor = _textoPrincipal
+                    },
+                    new Label
+                    {
+                        Text = "Proveedor",
+                        FontSize = 14,
+                        TextColor = _textoSecundario
+                    },
+                    proveedorEntry,
+                    new Label
+                    {
+                        Text = "Producto / Insumo",
+                        FontSize = 14,
+                        TextColor = _textoSecundario
+                    },
+                    insumoPicker,
+                    new Label
+                    {
+                        Text = "Cantidad",
+                        FontSize = 14,
+                        TextColor = _textoSecundario
+                    },
+                    cantidadEntry,
+                    new Label
+                    {
+                        Text = "Costo (USD)",
+                        FontSize = 14,
+                        TextColor = _textoSecundario
+                    },
+                    costoEntry,
+                    new BoxView { HeightRequest = 1, BackgroundColor = _bordeSeparador, Margin = new Thickness(0, 4) },
+                    btnRegistrar
                 }
-            };
-
-            return border;
-        }));
-
-        return new VerticalStackLayout
-        {
-            Spacing = 10,
-            Children =
-            {
-                new Label { Text = "Compras Recientes", FontSize = 18, FontAttributes = FontAttributes.Bold, TextColor = Colors.DarkSlateGray },
-                _historyLayout
             }
         };
-    }
 
-    private void CalculateTotal(object sender, TextChangedEventArgs e)
-    {
-        if (decimal.TryParse(_txtQuantity.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal qty) &&
-            decimal.TryParse(_txtUnitCost.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal cost))
+        Appearing += async (_, _) =>
         {
-            decimal total = qty * cost;
-            _lblTotalCost.Text = $"Costo Total: ${total.ToString("F2", CultureInfo.InvariantCulture)}";
-        }
-        else
-        {
-            _lblTotalCost.Text = "Costo Total: $0.00";
-        }
-    }
-
-    private async Task LoadDataAsync()
-    {
-        // 1. Obtenemos los ingredientes desde SQLite
-        _ingredientsList = await _databaseService.GetInventoryItemsAsync();
-
-        // 2. Aseguramos que la actualización de la UI ocurra en el hilo principal
-        MainThread.BeginInvokeOnMainThread(() =>
-        {
-            _pickerIngredients.ItemsSource = null; // Limpiamos para forzar el refresco visual
-            _pickerIngredients.ItemsSource = _ingredientsList;
-
-            // ⚠️ REVISA AQUÍ: Si en tu modelo InventoryItem la propiedad se llama "Nombre" (en español), 
-            // cámbiala en lugar de "Name".
-            _pickerIngredients.ItemDisplayBinding = new Binding("Nombre");
-        });
-
-        // 3. Cargamos el historial de compras recientes
-        var purchases = await _databaseService.GetPurchasesAsync();
-        MainThread.BeginInvokeOnMainThread(() =>
-        {
-            BindableLayout.SetItemsSource(_historyLayout, purchases);
-        });
-    }
-    private async void OnRegisterClicked(object sender, EventArgs e)
-    {
-        if (_pickerIngredients.SelectedIndex == -1)
-        {
-            await DisplayAlert("Error", "Por favor selecciona un ingrediente.", "OK");
-            return;
-        }
-
-        if (!decimal.TryParse(_txtQuantity.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal quantity) ||
-            !decimal.TryParse(_txtUnitCost.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal unitCost))
-        {
-            await DisplayAlert("Error", "Verifica que la cantidad y el costo sean números válidos (usa punto para decimales).", "OK");
-            return;
-        }
-
-        var selectedIngredient = _ingredientsList[_pickerIngredients.SelectedIndex];
-
-        // Llamamos al método que creamos antes en DatabaseService
-        await _databaseService.RegisterPurchaseAsync(selectedIngredient.Id, quantity, unitCost);
-
-        await DisplayAlert("Éxito", "Compra registrada y stock actualizado correctamente.", "OK");
-
-        // Limpiar campos y recargar datos
-        _pickerIngredients.SelectedIndex = -1;
-        _txtQuantity.Text = string.Empty;
-        _txtUnitCost.Text = string.Empty;
-
-        await LoadDataAsync();
+            insumoPicker.ItemsSource = await _databaseService.GetInventoryItemsAsync();
+        };
     }
 }
