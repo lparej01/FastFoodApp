@@ -31,8 +31,6 @@ public class DatabaseService
             await _database.CreateTableAsync<OrderDetail>();
             await _database.CreateTableAsync<PurchaseItem>();
 
-
-
             // Crear usuario Administrador por defecto si la tabla está vacía
             var adminCheck = await _database.Table<User>().CountAsync();
             if (adminCheck == 0)
@@ -46,6 +44,19 @@ public class DatabaseService
                 });
             }
 
+            // Crear categorías iniciales si la tabla está vacía
+            var catCheck = await _database.Table<Categoria>().CountAsync();
+            if (catCheck == 0)
+            {
+                await _database.InsertAllAsync(new[]
+                {
+                    new Categoria { Nombre = "Pollos y Brasas" },
+                    new Categoria { Nombre = "Hamburguesas" },
+                    new Categoria { Nombre = "Acompañantes" },
+                    new Categoria { Nombre = "Bebidas" }
+                });
+            }
+
             _isInitialized = true;
         }
         catch (Exception ex)
@@ -54,6 +65,7 @@ public class DatabaseService
         }
     }
 
+    // ==================== USUARIOS ====================
     public async Task<User> LoginAsync(string correo, string password)
     {
         await Init();
@@ -62,169 +74,24 @@ public class DatabaseService
                               .FirstOrDefaultAsync();
     }
 
-
-    public async Task<int> SavePlatoAsync(PlatoMenu plato)
-    {
-        await Init();
-        // Si el plato ya tiene ID, lo actualiza; si es 0, lo inserta nuevo.
-        if (plato.Id != 0)
-        {
-            return await _database.UpdateAsync(plato);
-        }
-        else
-        {
-            return await _database.InsertAsync(plato);
-        }
-    }
-    public async Task<int> DeletePlatoAsync(PlatoMenu plato)
-    {
-        await Init();
-        return await _database.DeleteAsync(plato);
-    }
-
-    public async Task<List<PlatoMenu>> GetPlatosAsync()
-    {
-        await Init();
-        return await _database.Table<PlatoMenu>().ToListAsync();
-    }
-
-    // --- MÉTODOS PARA CATEGORÍAS ---
-
-    // 1. Obtener todas las categorías para llenar el Picker
-    public async Task<List<Categoria>> GetCategoriasAsync()
-    {
-        await Init();
-        return await _database.Table<Categoria>().ToListAsync();
-    }
-
-    // 2. Guardar una nueva categoría (por si quieres crear una pantalla para registrarlas)
-    public async Task<int> SaveCategoriaAsync(Categoria categoria)
-    {
-        await Init();
-        return await _database.InsertAsync(categoria);
-    }
-
-    // --- MÉTODOS PARA EL CONTROL DE INVENTARIO ---
-
-    // 1. Obtener todos los elementos del inventario
-    public async Task<List<InventoryItem>> GetInventoryItemsAsync()
-    {
-        await Init();
-        return await _database.Table<InventoryItem>().ToListAsync();
-    }
-
-    // 2. Guardar o actualizar un elemento del inventario
-    public async Task<int> SaveInventoryItemAsync(InventoryItem item)
-    {
-        await Init();
-        if (item.Id != 0)
-        {
-            return await _database.UpdateAsync(item);
-        }
-        else
-        {
-            return await _database.InsertAsync(item);
-        }
-    }
-
-    public async Task<int> DeleteInventoryItemAsync(InventoryItem item)
-    {
-        await Init();
-        return await _database.DeleteAsync(item);
-    }
-
-    public async Task RegisterPurchaseAsync(int ingredientId, decimal quantity, decimal unitCost)
+    public async Task<User?> ValidateUserAsync(string usuario, string clave)
     {
         await Init();
 
-        // 1. Buscar el ingrediente actual en el inventario
-        var inventoryItem = await _database.Table<InventoryItem>()
-                                           .Where(i => i.Id == ingredientId)
-                                           .FirstOrDefaultAsync();
+        string entrada = (usuario ?? string.Empty).Trim();
+        string pass = clave ?? string.Empty;
 
-        if (inventoryItem != null)
-        {
-            // 2. Calcular costos
-            decimal totalCost = quantity * unitCost;
-
-            // 3. Crear el registro de la compra
-            var purchase = new PurchaseItem
-            {
-                IngredientId = ingredientId,
-                IngredientName = inventoryItem.Nombre,
-                QuantityPurchased = quantity,
-                UnitCost = unitCost,
-                TotalCost = totalCost,
-                PurchaseDate = DateTime.Now
-            };
-
-            await _database.InsertAsync(purchase);
-
-            // 4. Actualizar el stock del inventario (sumando lo comprado)
-            inventoryItem.StockActual += (float)quantity;
-            await _database.UpdateAsync(inventoryItem);
-        }
-    }
-
-    // 2. Obtener el historial de compras recientes
-    public async Task<List<PurchaseItem>> GetPurchasesAsync()
-    {
-        await Init();
-        return await _database.Table<PurchaseItem>().OrderByDescending(p => p.PurchaseDate).ToListAsync();
-    }
-
-    public async Task<int> SaveOrderAsync(Order order)
-    {
-        await Init();
-        return await _database.InsertAsync(order);
-    }
-
-    public async Task<int> SaveOrderDetailAsync(OrderDetail detail)
-    {
-        await Init();
-        return await _database.InsertAsync(detail);
-    }
-
-    public async Task<List<Order>> GetOrdersAsync()
-    {
-        await Init();
-        return await _database.Table<Order>().OrderByDescending(o => o.Fecha).ToListAsync();
-    }
-
-    public async Task<List<OrderDetail>> GetOrderDetailsAsync(int orderId)
-    {
-        await Init();
-        return await _database.Table<OrderDetail>()
-            .Where(d => d.OrderId == orderId)
-            .ToListAsync();
-    }
-
-    public async Task<List<Recipe>> GetRecipesByMenuItemIdAsync(int menuItemId)
-    {
-        await Init();
-        return await _database.Table<Recipe>()
-            .Where(r => r.MenuItemId == menuItemId)
-            .ToListAsync();
-    }
-
-    public async Task<InventoryItem?> GetInventoryItemByIdAsync(int id)
-    {
-        await Init();
-        return await _database.Table<InventoryItem>()
-            .Where(i => i.Id == id)
-            .FirstOrDefaultAsync();
-    }
-
-    public async Task<int> UpdateInventoryItemAsync(InventoryItem item)
-    {
-        await Init();
-        return await _database.UpdateAsync(item);
+        var usuarios = await _database.Table<User>().ToListAsync();
+        return usuarios.FirstOrDefault(u =>
+            (string.Equals(u.Correo?.Trim(), entrada, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(u.Nombre?.Trim(), entrada, StringComparison.OrdinalIgnoreCase)) &&
+            u.Password == pass);
     }
 
     public async Task<bool> EmailExistsAsync(string correo)
     {
         await Init();
-        var correoNormalizado = correo.Trim().ToLowerInvariant();
+        var correoNormalizado = (correo ?? string.Empty).Trim().ToLowerInvariant();
         var existing = await _database.Table<User>()
                                       .Where(u => u.Correo.ToLower() == correoNormalizado)
                                       .FirstOrDefaultAsync();
@@ -253,7 +120,7 @@ public class DatabaseService
             Nombre = nombre,
             Correo = correo,
             Password = password,
-            Rol = rol
+            Rol = string.IsNullOrWhiteSpace(rol) ? "Cajero" : rol.Trim()
         };
 
         await _database.InsertAsync(newUser);
@@ -286,27 +153,207 @@ public class DatabaseService
         return (true, "Contraseña actualizada correctamente.");
     }
 
+    // ==================== MENÚ Y CATEGORÍAS ====================
+    public async Task<int> SavePlatoAsync(PlatoMenu plato)
+    {
+        await Init();
+        if (plato.Id != 0)
+            return await _database.UpdateAsync(plato);
+        else
+            return await _database.InsertAsync(plato);
+    }
+
+    public async Task<int> DeletePlatoAsync(PlatoMenu plato)
+    {
+        await Init();
+        return await _database.DeleteAsync(plato);
+    }
+
+    public async Task<List<PlatoMenu>> GetPlatosAsync()
+    {
+        await Init();
+        return await _database.Table<PlatoMenu>().ToListAsync();
+    }
+
+    public async Task<List<PlatoMenu>> GetMenuItemsAsync() => await GetPlatosAsync();
+
+    public async Task<List<Categoria>> GetCategoriasAsync()
+    {
+        await Init();
+        return await _database.Table<Categoria>().ToListAsync();
+    }
+
+    public async Task<int> SaveCategoriaAsync(Categoria categoria)
+    {
+        await Init();
+        if (categoria.Id != 0)
+            return await _database.UpdateAsync(categoria);
+        else
+            return await _database.InsertAsync(categoria);
+    }
+
+    public async Task<int> DeleteCategoriaAsync(Categoria categoria)
+    {
+        await Init();
+        return await _database.DeleteAsync(categoria);
+    }
+
+    // ==================== INVENTARIO ====================
+    public async Task<List<InventoryItem>> GetInventoryItemsAsync()
+    {
+        await Init();
+        return await _database.Table<InventoryItem>().ToListAsync();
+    }
+
+    public async Task<InventoryItem?> GetInventoryItemByIdAsync(int id)
+    {
+        await Init();
+        return await _database.Table<InventoryItem>()
+            .Where(i => i.Id == id)
+            .FirstOrDefaultAsync();
+    }
+
+    public async Task<int> SaveInventoryItemAsync(InventoryItem item)
+    {
+        await Init();
+        if (item.Id != 0)
+            return await _database.UpdateAsync(item);
+        else
+            return await _database.InsertAsync(item);
+    }
+
+    public async Task<int> UpdateInventoryItemAsync(InventoryItem item)
+    {
+        await Init();
+        return await _database.UpdateAsync(item);
+    }
+
+    public async Task<int> DeleteInventoryItemAsync(InventoryItem item)
+    {
+        await Init();
+        return await _database.DeleteAsync(item);
+    }
+
+    // ==================== COMPRAS ====================
+    public async Task RegisterPurchaseAsync(int ingredientId, decimal quantity, decimal unitCost)
+    {
+        await Init();
+
+        var inventoryItem = await _database.Table<InventoryItem>()
+                                           .Where(i => i.Id == ingredientId)
+                                           .FirstOrDefaultAsync();
+
+        if (inventoryItem != null)
+        {
+            decimal totalCost = quantity * unitCost;
+
+            var purchase = new PurchaseItem
+            {
+                IngredientId = ingredientId,
+                IngredientName = inventoryItem.Nombre,
+                QuantityPurchased = quantity,
+                UnitCost = unitCost,
+                TotalCost = totalCost,
+                PurchaseDate = DateTime.Now
+            };
+
+            await _database.InsertAsync(purchase);
+
+            inventoryItem.StockActual += (float)quantity;
+            await _database.UpdateAsync(inventoryItem);
+        }
+    }
+
+    public async Task<List<PurchaseItem>> GetPurchasesAsync()
+    {
+        await Init();
+        return await _database.Table<PurchaseItem>().OrderByDescending(p => p.PurchaseDate).ToListAsync();
+    }
+
+    // ==================== RECETAS ====================
+    public async Task<List<Recipe>> GetAllRecipesAsync()
+    {
+        await Init();
+        return await _database.Table<Recipe>().ToListAsync();
+    }
+
+    public async Task<List<Recipe>> GetRecipesByMenuItemIdAsync(int menuItemId)
+    {
+        await Init();
+        return await _database.Table<Recipe>()
+            .Where(r => r.MenuItemId == menuItemId)
+            .ToListAsync();
+    }
+
+    public async Task<int> SaveRecipeAsync(Recipe recipe)
+    {
+        await Init();
+        if (recipe.Id != 0)
+            return await _database.UpdateAsync(recipe);
+
+        return await _database.InsertAsync(recipe);
+    }
+
+    public async Task<int> DeleteRecipeAsync(Recipe recipe)
+    {
+        await Init();
+        return await _database.DeleteAsync(recipe);
+    }
+
+    // ==================== PEDIDOS Y DESCUENTO DE STOCK ====================
+    public async Task<int> SaveOrderAsync(Order order)
+    {
+        await Init();
+        order.Fecha = order.Fecha == default ? DateTime.Now : order.Fecha;
+        if (string.IsNullOrWhiteSpace(order.Estado))
+            order.Estado = "Completado";
+
+        return await _database.InsertAsync(order);
+    }
+
+    public async Task<int> SaveOrderDetailAsync(OrderDetail detail)
+    {
+        await Init();
+        return await _database.InsertAsync(detail);
+    }
+
+    public async Task<List<Order>> GetOrdersAsync()
+    {
+        await Init();
+        return await _database.Table<Order>().OrderByDescending(o => o.Fecha).ToListAsync();
+    }
+
+    public async Task<List<OrderDetail>> GetOrderDetailsAsync(int orderId)
+    {
+        await Init();
+        return await _database.Table<OrderDetail>()
+            .Where(d => d.OrderId == orderId)
+            .ToListAsync();
+    }
+
+    public async Task<List<OrderDetail>> GetOrderDetailsByOrderIdAsync(int orderId) => await GetOrderDetailsAsync(orderId);
+
     public async Task<(bool Success, string Message, List<string> LowStockAlerts)> ConfirmarPedidoYDescontarStockAsync(
         Order order,
         IEnumerable<OrderDetail> details)
     {
         await Init();
 
-        var detallesLista = details.ToList();
+        var detallesLista = details?.ToList() ?? new List<OrderDetail>();
         if (!detallesLista.Any())
         {
             return (false, "El pedido no tiene platos agregados.", new List<string>());
         }
 
         // 1. Acumular consumo total por InventoryItemId según recetas de cada plato vendido
-        var consumoPorIngrediente = new Dictionary<int, float>();
+        var consumoPorIngrediente = new Dictionary<int, decimal>();
 
         foreach (var detail in detallesLista)
         {
             var recetas = await GetRecipesByMenuItemIdAsync(detail.MenuItemId);
             foreach (var receta in recetas)
             {
-                float consumoTotal = (float)receta.CantidadRequerida * detail.Cantidad;
+                decimal consumoTotal = receta.CantidadRequerida * detail.Cantidad;
                 if (consumoPorIngrediente.ContainsKey(receta.InventoryItemId))
                 {
                     consumoPorIngrediente[receta.InventoryItemId] += consumoTotal;
@@ -318,7 +365,7 @@ public class DatabaseService
             }
         }
 
-        // 2. Verificar existencia y stock suficiente antes de guardar
+        // 2. Verificar existencia y stock suficiente antes de guardar o descontar
         var itemsParaActualizar = new List<(InventoryItem Item, float NuevoStock)>();
 
         foreach (var kvp in consumoPorIngrediente)
@@ -329,18 +376,28 @@ public class DatabaseService
                 return (false, $"No se encontró un insumo del inventario (ID {kvp.Key}).", new List<string>());
             }
 
-            if (item.StockActual < kvp.Value)
+            decimal disponible = (decimal)item.StockActual;
+            if (disponible < kvp.Value)
             {
-                return (false,
-                    $"Stock insuficiente de '{item.Nombre}': disponible {item.StockActual} {item.UnidadMedida}, necesario {kvp.Value} {item.UnidadMedida}.",
-                    new List<string>());
+                return (
+                    false,
+                    $"Stock insuficiente de '{item.Nombre}': disponible {disponible:0.##} {item.UnidadMedida}, necesario {kvp.Value:0.##} {item.UnidadMedida}.",
+                    new List<string>()
+                );
             }
 
-            itemsParaActualizar.Add((item, item.StockActual - kvp.Value));
+            float nuevoStock = (float)(disponible - kvp.Value);
+            itemsParaActualizar.Add((item, nuevoStock));
         }
 
-        // 3. Guardar pedido y detalles con su OrderId
+        // 3. Calcular total, guardar pedido y detalles con su OrderId
+        order.Fecha = DateTime.Now;
+        order.TotalUSD = detallesLista.Sum(d => d.PrecioVentaUSD * d.Cantidad);
+        if (string.IsNullOrWhiteSpace(order.Estado))
+            order.Estado = "Completado";
+
         await SaveOrderAsync(order);
+
         foreach (var detail in detallesLista)
         {
             detail.OrderId = order.Id;
@@ -357,123 +414,16 @@ public class DatabaseService
 
             if (item.StockActual <= item.StockMinimo)
             {
-                alertasStockBajo.Add($"{item.Nombre} ({item.StockActual} {item.UnidadMedida} / mín: {item.StockMinimo})");
+                alertasStockBajo.Add($"• {item.Nombre}: quedan {item.StockActual:0.##} {item.UnidadMedida} (mínimo: {item.StockMinimo:0.##})");
             }
         }
 
-        return (true, "Pedido guardado y stock descontado del almacén correctamente.", alertasStockBajo);
-    }
-    public async Task<int> SaveRecipeAsync(Recipe recipe)
-    {
-        await Init();
-        if (recipe.Id != 0)
-            return await _database.UpdateAsync(recipe);
-
-        return await _database.InsertAsync(recipe);
-    }
-
-    public async Task<int> DeleteRecipeAsync(Recipe recipe)
-    {
-        await Init();
-        return await _database.DeleteAsync(recipe);
-    }
-    public async Task<(bool Exito, string Mensaje)> ConfirmarPedidoYDescontarStockAsync(
-    Order pedido,
-    List<OrderDetail> detalles)
-    {
-        await Init();
-
-        if (detalles == null || detalles.Count == 0)
-            return (false, "El pedido no tiene platos agregados.");
-
-        var inventario = await GetInventoryItemsAsync();
-        var inventarioPorId = inventario.ToDictionary(i => i.Id);
-
-        // Acumular cuánto insumo total requiere el pedido según las recetas de cada plato
-        var requerimientoTotalPorInsumo = new Dictionary<int, decimal>();
-
-        foreach (var detalle in detalles)
+        string mensaje = $"Pedido #{order.Id} confirmado por ${order.TotalUSD:F2} USD y stock descontado.";
+        if (alertasStockBajo.Count > 0)
         {
-            var recetasPlato = await GetRecipesByMenuItemIdAsync(detalle.MenuItemId);
-            foreach (var receta in recetasPlato)
-            {
-                decimal totalNecesario = receta.CantidadRequerida * detalle.Cantidad;
-                if (requerimientoTotalPorInsumo.ContainsKey(receta.InventoryItemId))
-                    requerimientoTotalPorInsumo[receta.InventoryItemId] += totalNecesario;
-                else
-                    requerimientoTotalPorInsumo[receta.InventoryItemId] = totalNecesario;
-            }
+            mensaje += "\n\n⚠️ Alertas de stock bajo/mínimo:\n" + string.Join("\n", alertasStockBajo);
         }
 
-        // Validar que haya suficiente stock antes de guardar el pedido ni descontar
-        foreach (var kvp in requerimientoTotalPorInsumo)
-        {
-            int insumoId = kvp.Key;
-            decimal requerido = kvp.Value;
-
-            if (!inventarioPorId.TryGetValue(insumoId, out var insumo))
-                return (false, $"No se encontró el ingrediente con ID {insumoId} en el inventario.");
-
-            decimal stockDisponible = (decimal)insumo.StockActual;
-            if (stockDisponible < requerido)
-            {
-                return (
-                    false,
-                    $"Stock insuficiente de '{insumo.Nombre}': se requieren {requerido:0.##} {insumo.UnidadMedida} y hay {stockDisponible:0.##} {insumo.UnidadMedida}."
-                );
-            }
-        }
-
-        // Calcular total del pedido y guardar Order
-        pedido.Fecha = DateTime.Now;
-        // Si en OrderDetail el precio se llama PrecioVentaUSD (como en tu OrderPage.cs):
-        pedido.TotalUSD = detalles.Sum(d => d.PrecioVentaUSD * d.Cantidad);
-        await _database.InsertAsync(pedido);
-
-      
-
-
-        // Guardar cada OrderDetail vinculando OrderId
-        foreach (var detalle in detalles)
-        {
-            detalle.OrderId = pedido.Id;
-            await _database.InsertAsync(detalle);
-        }
-
-        // Descontar insumos del almacén y recolectar alertas de stock mínimo
-        var alertasStockMinimo = new List<string>();
-
-        foreach (var kvp in requerimientoTotalPorInsumo)
-        {
-            var insumo = inventarioPorId[kvp.Key];
-            insumo.StockActual = (float)((decimal)insumo.StockActual - kvp.Value);
-            await _database.UpdateAsync(insumo);
-
-            if (insumo.StockActual <= insumo.StockMinimo)
-            {
-                alertasStockMinimo.Add($"• {insumo.Nombre}: quedan {insumo.StockActual:0.##} {insumo.UnidadMedida} (mínimo: {insumo.StockMinimo:0.##})");
-            }
-        }
-
-        string mensaje = $"Pedido #{pedido.Id} confirmado por ${pedido.TotalUSD:F2} USD y stock descontado.";
-        if (alertasStockMinimo.Count > 0)
-        {
-            mensaje += "\n\n⚠️ Alertas de stock bajo/mínimo:\n" + string.Join("\n", alertasStockMinimo);
-        }
-
-        return (true, mensaje);
-    }
-    public async Task<User?> ValidateUserAsync(string usuario, string clave)
-    {
-        await Init();
-
-        string entrada = (usuario ?? string.Empty).Trim();
-        string pass = clave ?? string.Empty;
-
-        var usuarios = await _database.Table<User>().ToListAsync();
-        return usuarios.FirstOrDefault(u =>
-            (string.Equals(u.Correo?.Trim(), entrada, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(u.Nombre?.Trim(), entrada, StringComparison.OrdinalIgnoreCase)) &&
-            u.Password == pass);
+        return (true, mensaje, alertasStockBajo);
     }
 }

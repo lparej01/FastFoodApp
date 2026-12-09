@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using FastFoodApp.Services;
+using Microsoft.Maui.Controls;
 using Microsoft.Maui.Storage;
 
 namespace FastFoodApp.Views;
@@ -20,9 +21,10 @@ public class ConfigPage : ContentPage
     public const string KeyAlineacionLogin = "FastFoodApp_AlineacionLogin"; // "Center" o "Start"
     public const string KeyTituloPosteriorLogin = "FastFoodApp_TituloPosteriorLogin";
 
-    // 1. Campo privado del selector de tema
-    private readonly Picker _temaPicker;
+    // Galería interna persistente en AppDataDirectory
+    public const string KeyImagenesGaleria = "FastFoodApp_ImagenesGaleria";
 
+    private readonly Picker _temaPicker;
     private readonly Entry _nombreNegocioEntry;
     private readonly Entry _tituloLoginEntry;
     private readonly Picker _alineacionLoginPicker;
@@ -33,6 +35,8 @@ public class ConfigPage : ContentPage
     private readonly Switch _requiereLoginSwitch;
     private readonly Switch _recordarUsuarioSwitch;
     private readonly Switch _alertaStockSwitch;
+    private readonly VerticalStackLayout _galeriaContainer;
+    private readonly List<string> _rutasGaleria = new();
     private readonly Label _estadoGuardadoLabel;
 
     public ConfigPage()
@@ -41,7 +45,6 @@ public class ConfigPage : ContentPage
         var paleta = AppThemeHelper.ObtenerTemaActual();
         BackgroundColor = paleta.FondoPagina;
 
-        // 2. Inicialización del Picker dentro del constructor
         _temaPicker = new Picker
         {
             Title = "Selecciona el color del tema",
@@ -49,6 +52,18 @@ public class ConfigPage : ContentPage
             TextColor = paleta.TextoPrincipal,
             BackgroundColor = paleta.FondoCampo,
             ItemsSource = new List<string> { "Oscuro", "AzulNoche", "Claro" }
+        };
+
+        _temaPicker.SelectedIndexChanged += (_, _) =>
+        {
+            if (_temaPicker.SelectedItem is string temaSeleccionado)
+            {
+                Preferences.Default.Set(AppThemeHelper.KeyTemaColor, temaSeleccionado);
+                AppThemeHelper.AplicarTemaAPagina(this);
+                var p = AppThemeHelper.ObtenerTemaActual();
+                _estadoGuardadoLabel.TextColor = p.TextoSecundario;
+                _estadoGuardadoLabel.Text = $"Tema aplicado: {temaSeleccionado}";
+            }
         };
 
         _nombreNegocioEntry = new Entry
@@ -133,6 +148,21 @@ public class ConfigPage : ContentPage
             OnColor = Colors.ForestGreen
         };
 
+        var btnAgregarImagen = new Button
+        {
+            Text = "Agregar Imagen a Galería Interna",
+            BackgroundColor = Colors.DodgerBlue,
+            TextColor = Colors.White,
+            FontAttributes = FontAttributes.Bold,
+            HeightRequest = 44
+        };
+        btnAgregarImagen.Clicked += OnAgregarImagenGaleriaClicked;
+
+        _galeriaContainer = new VerticalStackLayout
+        {
+            Spacing = 10
+        };
+
         _estadoGuardadoLabel = new Label
         {
             Text = string.Empty,
@@ -185,7 +215,6 @@ public class ConfigPage : ContentPage
             string usuarioLogin = (_usuarioLoginEntry.Text ?? string.Empty).Trim();
             string hoy = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-            // 4. Guardado del tema elegido junto con los demás ajustes
             string temaElegido = _temaPicker.SelectedItem as string ?? "Oscuro";
             Preferences.Default.Set(AppThemeHelper.KeyTemaColor, temaElegido);
 
@@ -200,16 +229,17 @@ public class ConfigPage : ContentPage
             Preferences.Default.Set(KeyRequiereLogin, _requiereLoginSwitch.IsToggled);
             Preferences.Default.Set(KeyRecordarUsuario, _recordarUsuarioSwitch.IsToggled);
             Preferences.Default.Set(KeyUsuarioPredeterminado, usuarioLogin);
+            GuardarListaGaleria();
 
+            AppThemeHelper.AplicarTemaAPagina(this);
             var nuevaPaleta = AppThemeHelper.ObtenerTemaActual();
-            BackgroundColor = nuevaPaleta.FondoPagina;
             _estadoGuardadoLabel.TextColor = nuevaPaleta.TextoSecundario;
 
             string etiquetaAlineacion = alineacionGuardada == "Start" ? "a la izquierda" : "centrado";
             Title = $"Configuración — {nombreNegocio}";
             _estadoGuardadoLabel.Text = $"Guardado a las {DateTime.Now:HH:mm}. Tema: {temaElegido} • Título login: \"{tituloLogin}\" ({etiquetaAlineacion}).";
 
-            await DisplayAlert("Configuración guardada", "El tema, títulos y opciones se guardaron.", "OK");
+            await DisplayAlert("Configuración guardada", "El tema, títulos, galería y opciones se guardaron.", "OK");
         };
 
         btnRestablecer.Clicked += async (_, _) =>
@@ -236,6 +266,7 @@ public class ConfigPage : ContentPage
             Preferences.Default.Set(KeyUsuarioPredeterminado, string.Empty);
 
             CargarValores();
+            AppThemeHelper.AplicarTemaAPagina(this);
             await DisplayAlert("Listo", "Valores restablecidos.", "OK");
         };
 
@@ -379,17 +410,179 @@ public class ConfigPage : ContentPage
                         }
                     },
                     new BoxView { HeightRequest = 1, BackgroundColor = paleta.Borde, Margin = new Thickness(0, 4) },
+                    new Label
+                    {
+                        Text = "Galería Interna",
+                        FontSize = 20,
+                        FontAttributes = FontAttributes.Bold,
+                        TextColor = paleta.TextoPrincipal
+                    },
+                    btnAgregarImagen,
+                    _galeriaContainer,
+                    new BoxView { HeightRequest = 1, BackgroundColor = paleta.Borde, Margin = new Thickness(0, 4) },
                     btnGuardar,
                     btnRestablecer,
                     _estadoGuardadoLabel
                 }
             }
         };
+
+        AppThemeHelper.AplicarTemaAPagina(this);
+    }
+
+    private async void OnAgregarImagenGaleriaClicked(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (!MediaPicker.Default.IsCaptureSupported)
+            {
+                await DisplayAlert("Aviso", "El selector de imágenes no está disponible en este dispositivo.", "OK");
+                return;
+            }
+
+            FileResult? archivo = await MediaPicker.Default.PickPhotoAsync();
+            if (archivo is null)
+                return;
+
+            string carpetaGaleria = Path.Combine(FileSystem.AppDataDirectory, "Gallery");
+            Directory.CreateDirectory(carpetaGaleria);
+
+            string extension = Path.GetExtension(archivo.FileName);
+            if (string.IsNullOrWhiteSpace(extension))
+                extension = ".jpg";
+
+            string rutaDestino = Path.Combine(carpetaGaleria, $"img_{DateTime.Now:yyyyMMdd_HHmmssfff}{extension}");
+
+            await using (Stream origen = await archivo.OpenReadAsync())
+            await using (FileStream destino = File.Create(rutaDestino))
+            {
+                await origen.CopyToAsync(destino);
+            }
+
+            _rutasGaleria.Add(rutaDestino);
+            GuardarListaGaleria();
+            RenderizarGaleria();
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlert("Error", $"No se pudo agregar la imagen: {ex.Message}", "OK");
+        }
+    }
+
+    private void CargarGaleria()
+    {
+        _rutasGaleria.Clear();
+        string raw = Preferences.Default.Get(KeyImagenesGaleria, string.Empty);
+
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            foreach (string ruta in raw.Split('|', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (File.Exists(ruta))
+                    _rutasGaleria.Add(ruta);
+            }
+        }
+
+        GuardarListaGaleria();
+        RenderizarGaleria();
+    }
+
+    private void GuardarListaGaleria()
+    {
+        Preferences.Default.Set(KeyImagenesGaleria, string.Join("|", _rutasGaleria));
+    }
+
+    private void RenderizarGaleria()
+    {
+        _galeriaContainer.Children.Clear();
+        var paleta = AppThemeHelper.ObtenerTemaActual();
+
+        if (_rutasGaleria.Count == 0)
+        {
+            _galeriaContainer.Children.Add(new Label
+            {
+                Text = "No hay imágenes en la galería interna todavía.",
+                FontSize = 14,
+                TextColor = paleta.TextoSecundario
+            });
+            return;
+        }
+
+        foreach (string ruta in _rutasGaleria.ToList())
+        {
+            var btnEliminar = new Button
+            {
+                Text = "Quitar",
+                BackgroundColor = Colors.Firebrick,
+                TextColor = Colors.White,
+                HeightRequest = 36,
+                HorizontalOptions = LayoutOptions.End
+            };
+
+            btnEliminar.Clicked += async (_, _) =>
+            {
+                bool confirmar = await DisplayAlert("Quitar imagen", "¿Deseas quitar esta imagen de la galería interna?", "Sí", "No");
+                if (!confirmar)
+                    return;
+
+                _rutasGaleria.Remove(ruta);
+                GuardarListaGaleria();
+
+                try
+                {
+                    if (File.Exists(ruta))
+                        File.Delete(ruta);
+                }
+                catch
+                {
+                    // Ignorar si el archivo está en uso temporalmente
+                }
+
+                RenderizarGaleria();
+            };
+
+            var tarjeta = new ContentView
+            {
+                Padding = 10,
+                BackgroundColor = paleta.FondoTarjeta,
+                Content = new VerticalStackLayout
+                {
+                    Spacing = 8,
+                    Children =
+                    {
+                        new Image
+                        {
+                            Source = ImageSource.FromFile(ruta),
+                            HeightRequest = 160,
+                            Aspect = Aspect.AspectFill
+                        },
+                        new HorizontalStackLayout
+                        {
+                            Children =
+                            {
+                                new Label
+                                {
+                                    Text = Path.GetFileName(ruta),
+                                    FontSize = 13,
+                                    TextColor = paleta.TextoPrincipal,
+                                    VerticalOptions = LayoutOptions.Center,
+                                    HorizontalOptions = LayoutOptions.FillAndExpand
+                                },
+                                btnEliminar
+                            }
+                        }
+                    }
+                }
+            };
+
+            _galeriaContainer.Children.Add(tarjeta);
+        }
+
+        AppThemeHelper.AplicarTemaAPagina(this);
     }
 
     private void CargarValores()
     {
-        // 3. Cargar tema guardado al abrir la configuración
         string temaActual = Preferences.Default.Get(AppThemeHelper.KeyTemaColor, "Oscuro");
         if (_temaPicker.ItemsSource is IList<string> listaTemas)
         {
@@ -420,7 +613,10 @@ public class ConfigPage : ContentPage
         _recordarUsuarioSwitch.IsToggled = recordarUsuario;
         _usuarioLoginEntry.Text = usuarioLogin;
         _estadoGuardadoLabel.Text = $"Título actual: {nombre} • Tema: {temaActual}";
+
+        CargarGaleria();
     }
+
     protected override void OnAppearing()
     {
         base.OnAppearing();

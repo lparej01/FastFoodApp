@@ -20,6 +20,9 @@ public class PlatoMenu
     // Llave foránea hacia la tabla Categoria
     public int CategoriaId { get; set; } 
     public decimal PrecioUSD { get; set; }
+
+    // Ruta local dentro de AppDataDirectory/Gallery/
+    public string ImagenPath { get; set; } = string.Empty;
 }
 
 

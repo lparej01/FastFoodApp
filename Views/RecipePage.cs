@@ -9,20 +9,13 @@ public class RecipePage : ContentPage
     private readonly DatabaseService _databaseService;
     private readonly Picker _platoPicker;
     private readonly Picker _ingredientePicker;
+    private readonly Label _unidadIngredienteLabel;
     private readonly Entry _cantidadEntry;
     private readonly Button _btnGuardar;
     private readonly Button _btnEliminar;
     private readonly Button _btnCancelar;
     private readonly Label _tituloListaLabel;
     private readonly VerticalStackLayout _listaIngredientesLayout;
-
-    private readonly Color _fondoPagina = Color.FromArgb("#121212");
-    private readonly Color _fondoCampo = Color.FromArgb("#1E1E1E");
-    private readonly Color _fondoTarjeta = Color.FromArgb("#232323");
-    private readonly Color _bordeCampo = Color.FromArgb("#3A3A3A");
-    private readonly Color _textoPrincipal = Colors.White;
-    private readonly Color _textoSecundario = Color.FromArgb("#CCCCCC");
-    private readonly Color _placeholderColor = Color.FromArgb("#9E9E9E");
 
     private List<PlatoMenu> _platos = new();
     private List<InventoryItem> _ingredientes = new();
@@ -32,14 +25,16 @@ public class RecipePage : ContentPage
     {
         _databaseService = databaseService;
         Title = "Recetas por Plato 📋";
-        BackgroundColor = _fondoPagina;
+
+        var paleta = AppThemeHelper.ObtenerTemaActual();
+        BackgroundColor = paleta.FondoPagina;
 
         _platoPicker = new Picker
         {
             Title = "Selecciona un plato del menú",
-            TitleColor = _placeholderColor,
-            TextColor = _textoPrincipal,
-            BackgroundColor = _fondoCampo,
+            TitleColor = paleta.Placeholder,
+            TextColor = paleta.TextoPrincipal,
+            BackgroundColor = paleta.FondoCampo,
             ItemDisplayBinding = new Binding("Nombre")
         };
         _platoPicker.SelectedIndexChanged += async (_, _) =>
@@ -51,18 +46,26 @@ public class RecipePage : ContentPage
         _ingredientePicker = new Picker
         {
             Title = "Selecciona un ingrediente del almacén",
-            TitleColor = _placeholderColor,
-            TextColor = _textoPrincipal,
-            BackgroundColor = _fondoCampo,
+            TitleColor = paleta.Placeholder,
+            TextColor = paleta.TextoPrincipal,
+            BackgroundColor = paleta.FondoCampo,
             ItemDisplayBinding = new Binding("Nombre")
+        };
+        _ingredientePicker.SelectedIndexChanged += (_, _) => ActualizarEtiquetaUnidad();
+
+        _unidadIngredienteLabel = new Label
+        {
+            Text = "Unidad: —",
+            FontSize = 13,
+            TextColor = paleta.TextoSecundario
         };
 
         _cantidadEntry = new Entry
         {
             Placeholder = "Cantidad requerida por plato (ej. 0.15 o 2)",
-            PlaceholderColor = _placeholderColor,
-            TextColor = _textoPrincipal,
-            BackgroundColor = _fondoCampo,
+            PlaceholderColor = paleta.Placeholder,
+            TextColor = paleta.TextoPrincipal,
+            BackgroundColor = paleta.FondoCampo,
             Keyboard = Keyboard.Numeric,
             FontAttributes = FontAttributes.Bold
         };
@@ -100,7 +103,7 @@ public class RecipePage : ContentPage
             Text = "Ingredientes de la Receta (0)",
             FontAttributes = FontAttributes.Bold,
             FontSize = 18,
-            TextColor = _textoPrincipal
+            TextColor = paleta.TextoPrincipal
         };
 
         _listaIngredientesLayout = new VerticalStackLayout
@@ -110,13 +113,13 @@ public class RecipePage : ContentPage
 
         Content = new ScrollView
         {
-            BackgroundColor = _fondoPagina,
+            BackgroundColor = paleta.FondoPagina,
             VerticalScrollBarVisibility = ScrollBarVisibility.Always,
             Content = new VerticalStackLayout
             {
                 Padding = 20,
                 Spacing = 12,
-                BackgroundColor = _fondoPagina,
+                BackgroundColor = paleta.FondoPagina,
                 Children =
                 {
                     new Label
@@ -124,23 +127,24 @@ public class RecipePage : ContentPage
                         Text = "Plato del Menú",
                         FontAttributes = FontAttributes.Bold,
                         FontSize = 18,
-                        TextColor = _textoPrincipal
+                        TextColor = paleta.TextoPrincipal
                     },
                     _platoPicker,
-                    new BoxView { HeightRequest = 1, BackgroundColor = _bordeCampo },
+                    new BoxView { HeightRequest = 1, BackgroundColor = paleta.Borde },
                     new Label
                     {
                         Text = "Ingrediente y Cantidad por Plato",
                         FontAttributes = FontAttributes.Bold,
                         FontSize = 18,
-                        TextColor = _textoPrincipal
+                        TextColor = paleta.TextoPrincipal
                     },
                     _ingredientePicker,
+                    _unidadIngredienteLabel,
                     _cantidadEntry,
                     _btnGuardar,
                     _btnEliminar,
                     _btnCancelar,
-                    new BoxView { HeightRequest = 1, BackgroundColor = _bordeCampo },
+                    new BoxView { HeightRequest = 1, BackgroundColor = paleta.Borde },
                     _tituloListaLabel,
                     _listaIngredientesLayout
                 }
@@ -154,6 +158,18 @@ public class RecipePage : ContentPage
         AppThemeHelper.AplicarTemaAPagina(this);
         await CargarCatalogosAsync();
         await CargarIngredientesDeRecetaAsync();
+    }
+
+    private void ActualizarEtiquetaUnidad()
+    {
+        if (_ingredientePicker.SelectedItem is InventoryItem ingrediente && !string.IsNullOrWhiteSpace(ingrediente.UnidadMedida))
+        {
+            _unidadIngredienteLabel.Text = $"Unidad de medida en almacén: {ingrediente.UnidadMedida}";
+        }
+        else
+        {
+            _unidadIngredienteLabel.Text = "Unidad: —";
+        }
     }
 
     private async Task CargarCatalogosAsync()
@@ -172,11 +188,14 @@ public class RecipePage : ContentPage
 
         if (idIngredienteActual.HasValue)
             _ingredientePicker.SelectedItem = _ingredientes.FirstOrDefault(i => i.Id == idIngredienteActual.Value);
+
+        ActualizarEtiquetaUnidad();
     }
 
     private async Task CargarIngredientesDeRecetaAsync()
     {
         _listaIngredientesLayout.Children.Clear();
+        var paleta = AppThemeHelper.ObtenerTemaActual();
 
         if (_platoPicker.SelectedItem is not PlatoMenu plato)
         {
@@ -195,7 +214,7 @@ public class RecipePage : ContentPage
             {
                 Text = "Este plato aún no tiene ingredientes registrados.",
                 FontSize = 14,
-                TextColor = _textoSecundario
+                TextColor = paleta.TextoSecundario
             });
             return;
         }
@@ -208,8 +227,8 @@ public class RecipePage : ContentPage
 
             var tarjeta = new Border
             {
-                BackgroundColor = _fondoTarjeta,
-                Stroke = _bordeCampo,
+                BackgroundColor = paleta.FondoTarjeta,
+                Stroke = paleta.Borde,
                 StrokeThickness = 1,
                 Padding = new Thickness(12, 10)
             };
@@ -218,14 +237,14 @@ public class RecipePage : ContentPage
             fila.Children.Add(new Label
             {
                 Text = nombre,
-                TextColor = _textoPrincipal,
+                TextColor = paleta.TextoPrincipal,
                 FontAttributes = FontAttributes.Bold,
                 FontSize = 15
             });
             fila.Children.Add(new Label
             {
                 Text = $"Cantidad por plato: {receta.CantidadRequerida:0.##} {unidad} • Toca para editar o quitar".Trim(),
-                TextColor = _textoSecundario,
+                TextColor = paleta.TextoSecundario,
                 FontSize = 13
             });
 
@@ -238,6 +257,7 @@ public class RecipePage : ContentPage
                 _recetaSeleccionada = recetaCapturada;
                 _ingredientePicker.SelectedItem = _ingredientes.FirstOrDefault(i => i.Id == recetaCapturada.InventoryItemId);
                 _cantidadEntry.Text = recetaCapturada.CantidadRequerida.ToString("0.##", CultureInfo.InvariantCulture);
+                ActualizarEtiquetaUnidad();
 
                 _btnGuardar.Text = "Actualizar Cantidad";
                 _btnGuardar.BackgroundColor = Colors.DarkOrange;
@@ -248,6 +268,8 @@ public class RecipePage : ContentPage
 
             _listaIngredientesLayout.Children.Add(tarjeta);
         }
+
+        AppThemeHelper.AplicarTemaAPagina(this);
     }
 
     private async void OnGuardarClicked(object? sender, EventArgs e)
@@ -319,6 +341,7 @@ public class RecipePage : ContentPage
         _recetaSeleccionada = null;
         _ingredientePicker.SelectedItem = null;
         _cantidadEntry.Text = string.Empty;
+        ActualizarEtiquetaUnidad();
 
         _btnGuardar.Text = "Guardar en Receta";
         _btnGuardar.BackgroundColor = Colors.ForestGreen;
