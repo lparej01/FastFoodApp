@@ -9,6 +9,7 @@ public class MainPage : ContentPage
 {
     private readonly DatabaseService _databaseService;
     private readonly Label _lblEncabezadoPanel;
+    private readonly Image _logoPanelControl = new();
 
     public MainPage(DatabaseService databaseService)
     {
@@ -161,6 +162,7 @@ public class MainPage : ContentPage
                 Spacing = 16,
                 Children =
                 {
+                    _logoPanelControl,
                     _lblEncabezadoPanel,
                     lblSubtitulo,
                     gridOpciones
@@ -173,8 +175,9 @@ public class MainPage : ContentPage
     {
         base.OnAppearing();
         AppThemeHelper.AplicarTemaAPagina(this);
+        LogoHelper.AplicarLogo(_logoPanelControl, alto: 72);
 
-        string tituloGuardado = Preferences.Default.Get(ConfigPage.KeyNombreNegocio, "Menú Principal - Pollos Parejo");
+        string tituloGuardado = Preferences.Default.Get(ConfigPage.KeyNombreNegocio, "Menú Principal - titulo");
         Title = tituloGuardado;
         _lblEncabezadoPanel.Text = "Panel de Control";
     }

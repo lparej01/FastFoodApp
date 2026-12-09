@@ -17,6 +17,9 @@ public class LoginPage : ContentPage
     private readonly Color _textoPrincipal = Colors.White;
     private readonly Color _textoSecundario = Color.FromArgb("#CCCCCC");
     private readonly Color _placeholderColor = Color.FromArgb("#9E9E9E");
+    private readonly Image _logoLoginControl = new();
+
+  
 
     public LoginPage(DatabaseService databaseService)
     {
@@ -111,6 +114,7 @@ public class LoginPage : ContentPage
                 BackgroundColor = _fondoPagina,
                 Children =
                 {
+                    _logoLoginControl,
                     _lblTituloLogin,
                     _lblTituloPosterior,
                     new BoxView { HeightRequest = 1, BackgroundColor = _bordeCampo, Margin = new Thickness(0, 6) },
@@ -141,6 +145,9 @@ public class LoginPage : ContentPage
         base.OnAppearing();
         AplicarConfiguracionVisual();
         AppThemeHelper.AplicarTemaAPagina(this);
+        LogoHelper.AplicarLogo(_logoLoginControl, alto: 88);
+
+
     }
 
     private void AplicarConfiguracionVisual()

@@ -21,11 +21,15 @@ public class ConfigPage : ContentPage
     public const string KeyAlineacionLogin = "FastFoodApp_AlineacionLogin"; // "Center" o "Start"
     public const string KeyTituloPosteriorLogin = "FastFoodApp_TituloPosteriorLogin";
 
-    // Galería interna persistente en AppDataDirectory
+    // Galería interna y logo principal del negocio
     public const string KeyImagenesGaleria = "FastFoodApp_ImagenesGaleria";
+    public const string KeyLogoNegocio = "FastFoodApp_LogoNegocio";
 
     private readonly Picker _temaPicker;
     private readonly Entry _nombreNegocioEntry;
+    private readonly Picker _logoPicker;
+    private readonly Image _previewLogoConfig;
+    private readonly Label _estadoLogoLabel;
     private readonly Entry _tituloLoginEntry;
     private readonly Picker _alineacionLoginPicker;
     private readonly Entry _tituloPosteriorLoginEntry;
@@ -37,7 +41,9 @@ public class ConfigPage : ContentPage
     private readonly Switch _alertaStockSwitch;
     private readonly VerticalStackLayout _galeriaContainer;
     private readonly List<string> _rutasGaleria = new();
+    private List<string> _rutasLogoDisponibles = new();
     private readonly Label _estadoGuardadoLabel;
+    private bool _sincronizandoLogo;
 
     public ConfigPage()
     {
@@ -73,6 +79,76 @@ public class ConfigPage : ContentPage
             TextColor = paleta.TextoPrincipal,
             BackgroundColor = paleta.FondoCampo,
             FontAttributes = FontAttributes.Bold
+        };
+
+        _logoPicker = new Picker
+        {
+            Title = "Elige cuál imagen de la galería será el logo",
+            TitleColor = paleta.Placeholder,
+            TextColor = paleta.TextoPrincipal,
+            BackgroundColor = paleta.FondoCampo
+        };
+
+        _previewLogoConfig = new Image
+        {
+            HeightRequest = 96,
+            Aspect = Aspect.AspectFit,
+            HorizontalOptions = LayoutOptions.Center,
+            IsVisible = false
+        };
+
+        _estadoLogoLabel = new Label
+        {
+            Text = "Sin logo asignado",
+            FontSize = 13,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = paleta.TextoSecundario
+        };
+
+        _logoPicker.SelectedIndexChanged += (_, _) =>
+        {
+            if (_sincronizandoLogo)
+                return;
+
+            if (_logoPicker.SelectedIndex >= 0 && _logoPicker.SelectedIndex < _rutasLogoDisponibles.Count)
+            {
+                string rutaLogo = _rutasLogoDisponibles[_logoPicker.SelectedIndex];
+                Preferences.Default.Set(KeyLogoNegocio, rutaLogo);
+                _previewLogoConfig.Source = ImageSource.FromFile(rutaLogo);
+                _previewLogoConfig.IsVisible = true;
+                _estadoLogoLabel.Text = $"Imagen tomada para el logo: {Path.GetFileName(rutaLogo)}";
+            }
+            else
+            {
+                _previewLogoConfig.Source = null;
+                _previewLogoConfig.IsVisible = false;
+                _estadoLogoLabel.Text = "Sin logo asignado";
+            }
+        };
+
+        var btnQuitarLogo = new Button
+        {
+            Text = "Sin logo asignado",
+            BackgroundColor = Colors.SlateGray,
+            TextColor = Colors.White,
+            HeightRequest = 38
+        };
+
+        btnQuitarLogo.Clicked += (_, _) =>
+        {
+            _sincronizandoLogo = true;
+            try
+            {
+                Preferences.Default.Set(KeyLogoNegocio, string.Empty);
+                _logoPicker.SelectedIndex = -1;
+                _previewLogoConfig.Source = null;
+                _previewLogoConfig.IsVisible = false;
+                _estadoLogoLabel.Text = "Sin logo asignado";
+            }
+            finally
+            {
+                _sincronizandoLogo = false;
+            }
         };
 
         _tituloLoginEntry = new Entry
@@ -113,7 +189,7 @@ public class ConfigPage : ContentPage
 
         _mensajeTicketEntry = new Entry
         {
-            Placeholder = "Nota o pie de pedido (ej. ¡Gracias por su compra!)",
+            Placeholder = "Nota o pie de pedido (ej. ¡Gracias por su preferencia!)",
             PlaceholderColor = paleta.Placeholder,
             TextColor = paleta.TextoPrincipal,
             BackgroundColor = paleta.FondoCampo
@@ -216,9 +292,16 @@ public class ConfigPage : ContentPage
             string hoy = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
             string temaElegido = _temaPicker.SelectedItem as string ?? "Oscuro";
-            Preferences.Default.Set(AppThemeHelper.KeyTemaColor, temaElegido);
+            string logoElegido = (_logoPicker.SelectedIndex >= 0 && _logoPicker.SelectedIndex < _rutasLogoDisponibles.Count)
+                ? _rutasLogoDisponibles[_logoPicker.SelectedIndex]
+                : Preferences.Default.Get(KeyLogoNegocio, string.Empty);
 
+            if (!string.IsNullOrWhiteSpace(logoElegido) && !File.Exists(logoElegido))
+                logoElegido = string.Empty;
+
+            Preferences.Default.Set(AppThemeHelper.KeyTemaColor, temaElegido);
             Preferences.Default.Set(KeyNombreNegocio, nombreNegocio);
+            Preferences.Default.Set(KeyLogoNegocio, logoElegido);
             Preferences.Default.Set(KeyTituloLogin, tituloLogin);
             Preferences.Default.Set(KeyAlineacionLogin, alineacionGuardada);
             Preferences.Default.Set(KeyTituloPosteriorLogin, tituloPosteriorLogin);
@@ -231,15 +314,34 @@ public class ConfigPage : ContentPage
             Preferences.Default.Set(KeyUsuarioPredeterminado, usuarioLogin);
             GuardarListaGaleria();
 
+            string detalleLogo = string.IsNullOrWhiteSpace(logoElegido)
+                ? "Sin logo asignado"
+                : $"Imagen tomada para el logo: {Path.GetFileName(logoElegido)}";
+
+            _estadoLogoLabel.Text = detalleLogo;
+
             AppThemeHelper.AplicarTemaAPagina(this);
             var nuevaPaleta = AppThemeHelper.ObtenerTemaActual();
             _estadoGuardadoLabel.TextColor = nuevaPaleta.TextoSecundario;
 
             string etiquetaAlineacion = alineacionGuardada == "Start" ? "a la izquierda" : "centrado";
             Title = $"Configuración — {nombreNegocio}";
-            _estadoGuardadoLabel.Text = $"Guardado a las {DateTime.Now:HH:mm}. Tema: {temaElegido} • Título login: \"{tituloLogin}\" ({etiquetaAlineacion}).";
+            _estadoGuardadoLabel.Text = $"Guardado a las {DateTime.Now:HH:mm}. {detalleLogo} • Tema: {temaElegido} • Título login: \"{tituloLogin}\" ({etiquetaAlineacion}).";
 
-            await DisplayAlert("Configuración guardada", "El tema, títulos, galería y opciones se guardaron.", "OK");
+            await DisplayAlert("Configuración guardada", $"{detalleLogo}\n\nEl tema, títulos, galería y opciones se guardaron.", "OK");
+
+            if (Shell.Current is not null)
+            {
+                await Shell.Current.GoToAsync("..");
+            }
+            else if (Navigation.NavigationStack.Count > 1)
+            {
+                await Navigation.PopAsync();
+            }
+            else if (Application.Current?.Windows.FirstOrDefault()?.Page is NavigationPage navPage && navPage.Navigation.NavigationStack.Count > 1)
+            {
+                await navPage.Navigation.PopAsync();
+            }
         };
 
         btnRestablecer.Clicked += async (_, _) =>
@@ -255,6 +357,7 @@ public class ConfigPage : ContentPage
 
             Preferences.Default.Set(AppThemeHelper.KeyTemaColor, "Oscuro");
             Preferences.Default.Set(KeyNombreNegocio, "Menú Principal - Pollos Parejo");
+            Preferences.Default.Set(KeyLogoNegocio, string.Empty);
             Preferences.Default.Set(KeyTituloLogin, "Inicio de sesión");
             Preferences.Default.Set(KeyAlineacionLogin, "Center");
             Preferences.Default.Set(KeyTituloPosteriorLogin, "Pollos Parejo");
@@ -303,6 +406,16 @@ public class ConfigPage : ContentPage
                         TextColor = paleta.TextoSecundario
                     },
                     _nombreNegocioEntry,
+                    new Label
+                    {
+                        Text = "Logo del negocio (desde galería interna)",
+                        FontSize = 14,
+                        TextColor = paleta.TextoSecundario
+                    },
+                    _logoPicker,
+                    _estadoLogoLabel,
+                    _previewLogoConfig,
+                    btnQuitarLogo,
                     new BoxView { HeightRequest = 1, BackgroundColor = paleta.Borde, Margin = new Thickness(0, 4) },
                     new Label
                     {
@@ -462,6 +575,7 @@ public class ConfigPage : ContentPage
             _rutasGaleria.Add(rutaDestino);
             GuardarListaGaleria();
             RenderizarGaleria();
+            SincronizarSelectorLogo();
         }
         catch (Exception ex)
         {
@@ -485,11 +599,53 @@ public class ConfigPage : ContentPage
 
         GuardarListaGaleria();
         RenderizarGaleria();
+        SincronizarSelectorLogo();
     }
 
     private void GuardarListaGaleria()
     {
         Preferences.Default.Set(KeyImagenesGaleria, string.Join("|", _rutasGaleria));
+    }
+
+    private void SincronizarSelectorLogo()
+    {
+        _sincronizandoLogo = true;
+        try
+        {
+            _rutasLogoDisponibles = _rutasGaleria
+                .Where(File.Exists)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var nombres = _rutasLogoDisponibles.Select(Path.GetFileName).ToList();
+            _logoPicker.ItemsSource = null;
+            _logoPicker.ItemsSource = nombres;
+
+            string logoActual = Preferences.Default.Get(KeyLogoNegocio, string.Empty);
+            int idx = !string.IsNullOrWhiteSpace(logoActual)
+                ? _rutasLogoDisponibles.FindIndex(r => string.Equals(r, logoActual, StringComparison.OrdinalIgnoreCase))
+                : -1;
+
+            if (idx >= 0)
+            {
+                string rutaValida = _rutasLogoDisponibles[idx];
+                _logoPicker.SelectedIndex = idx;
+                _previewLogoConfig.Source = ImageSource.FromFile(rutaValida);
+                _previewLogoConfig.IsVisible = true;
+                _estadoLogoLabel.Text = $"Imagen tomada para el logo: {Path.GetFileName(rutaValida)}";
+            }
+            else
+            {
+                _logoPicker.SelectedIndex = -1;
+                _previewLogoConfig.Source = null;
+                _previewLogoConfig.IsVisible = false;
+                _estadoLogoLabel.Text = "Sin logo asignado";
+            }
+        }
+        finally
+        {
+            _sincronizandoLogo = false;
+        }
     }
 
     private void RenderizarGaleria()
@@ -528,6 +684,11 @@ public class ConfigPage : ContentPage
                 _rutasGaleria.Remove(ruta);
                 GuardarListaGaleria();
 
+                if (string.Equals(Preferences.Default.Get(KeyLogoNegocio, string.Empty), ruta, StringComparison.OrdinalIgnoreCase))
+                {
+                    Preferences.Default.Set(KeyLogoNegocio, string.Empty);
+                }
+
                 try
                 {
                     if (File.Exists(ruta))
@@ -539,6 +700,7 @@ public class ConfigPage : ContentPage
                 }
 
                 RenderizarGaleria();
+                SincronizarSelectorLogo();
             };
 
             var tarjeta = new ContentView
