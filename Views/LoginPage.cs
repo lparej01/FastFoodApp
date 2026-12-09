@@ -10,6 +10,7 @@ public class LoginPage : ContentPage
     private readonly Label _lblTituloPosterior;
     private readonly Entry _usuarioEntry;
     private readonly Entry _claveEntry;
+    private readonly Image _logoLoginControl = new();
 
     private readonly Color _fondoPagina = Color.FromArgb("#121212");
     private readonly Color _fondoCampo = Color.FromArgb("#1E1E1E");
@@ -17,9 +18,6 @@ public class LoginPage : ContentPage
     private readonly Color _textoPrincipal = Colors.White;
     private readonly Color _textoSecundario = Color.FromArgb("#CCCCCC");
     private readonly Color _placeholderColor = Color.FromArgb("#9E9E9E");
-    private readonly Image _logoLoginControl = new();
-
-  
 
     public LoginPage(DatabaseService databaseService)
     {
@@ -47,7 +45,7 @@ public class LoginPage : ContentPage
 
         _usuarioEntry = new Entry
         {
-            Placeholder = "Usuario",
+            Placeholder = "Usuario o correo",
             PlaceholderColor = _placeholderColor,
             TextColor = _textoPrincipal,
             BackgroundColor = _fondoCampo,
@@ -80,14 +78,14 @@ public class LoginPage : ContentPage
 
             if (string.IsNullOrWhiteSpace(usuario) || string.IsNullOrWhiteSpace(clave))
             {
-                await DisplayAlert("Campos requeridos", "Ingresa tu usuario y contraseña.", "OK");
+                await DisplayAlert("Campos requeridos", "Ingresa tu usuario o correo y contraseña.", "OK");
                 return;
             }
 
             var usuarioValido = await _databaseService.ValidateUserAsync(usuario, clave);
             if (usuarioValido is null)
             {
-                await DisplayAlert("Acceso denegado", "Usuario o contraseña incorrectos.", "OK");
+                await DisplayAlert("Acceso denegado", "Usuario, correo o contraseña incorrectos.", "OK");
                 return;
             }
 
@@ -99,6 +97,130 @@ public class LoginPage : ContentPage
             if (Application.Current is not null)
             {
                 Application.Current.MainPage = new NavigationPage(new MainPage(_databaseService));
+            }
+        };
+
+        var btnRegistrar = new Button
+        {
+            Text = "Registrar",
+            BackgroundColor = Colors.DodgerBlue,
+            TextColor = Colors.White,
+            FontAttributes = FontAttributes.Bold,
+            FontSize = 14,
+            HeightRequest = 44
+        };
+
+        btnRegistrar.Clicked += async (_, _) =>
+        {
+            string entradaActual = (_usuarioEntry.Text ?? string.Empty).Trim();
+            string nombreSugerido = entradaActual.Contains('@') ? string.Empty : entradaActual;
+            string correoSugerido = entradaActual.Contains('@') ? entradaActual : string.Empty;
+
+            string nombre = await DisplayPromptAsync(
+                "Registrar usuario",
+                "Ingresa el nombre del usuario:",
+                "Siguiente",
+                "Cancelar",
+                "Nombre",
+                initialValue: nombreSugerido);
+
+            if (string.IsNullOrWhiteSpace(nombre))
+                return;
+
+            string correo = await DisplayPromptAsync(
+                "Registrar correo",
+                "Ingresa el correo electrónico:",
+                "Siguiente",
+                "Cancelar",
+                "correo@ejemplo.com",
+                initialValue: correoSugerido,
+                keyboard: Keyboard.Email);
+
+            if (string.IsNullOrWhiteSpace(correo))
+                return;
+
+            string clave = await DisplayPromptAsync(
+                "Registrar contraseña",
+                "Crea una contraseña (mínimo 4 caracteres):",
+                "Guardar",
+                "Cancelar",
+                "Contraseña");
+
+            if (string.IsNullOrWhiteSpace(clave))
+                return;
+
+            var (success, message) = await _databaseService.RegisterUserAsync(nombre.Trim(), correo.Trim(), clave);
+            if (success)
+            {
+                _usuarioEntry.Text = nombre.Trim();
+                _claveEntry.Text = clave;
+                await DisplayAlert("Registro exitoso", message, "OK");
+            }
+            else
+            {
+                await DisplayAlert("No se pudo registrar", message, "OK");
+            }
+        };
+
+        var btnCambiarClave = new Button
+        {
+            Text = "Cambiar contraseña",
+            BackgroundColor = Colors.SlateGray,
+            TextColor = Colors.White,
+            FontAttributes = FontAttributes.Bold,
+            FontSize = 14,
+            HeightRequest = 44
+        };
+
+        btnCambiarClave.Clicked += async (_, _) =>
+        {
+            string entradaActual = (_usuarioEntry.Text ?? string.Empty).Trim();
+            string correoSugerido = entradaActual.Contains('@') ? entradaActual : string.Empty;
+            string nombreSugerido = entradaActual.Contains('@') ? string.Empty : entradaActual;
+
+            string correo = await DisplayPromptAsync(
+                "Cambiar contraseña",
+                "Ingresa el correo registrado del usuario:",
+                "Siguiente",
+                "Cancelar",
+                "correo@ejemplo.com",
+                initialValue: correoSugerido,
+                keyboard: Keyboard.Email);
+
+            if (string.IsNullOrWhiteSpace(correo))
+                return;
+
+            string nombre = await DisplayPromptAsync(
+                "Verificar nombre",
+                "Ingresa el nombre registrado del usuario:",
+                "Siguiente",
+                "Cancelar",
+                "Nombre registrado",
+                initialValue: nombreSugerido);
+
+            if (string.IsNullOrWhiteSpace(nombre))
+                return;
+
+            string nuevaClave = await DisplayPromptAsync(
+                "Nueva contraseña",
+                "Ingresa la nueva contraseña (mínimo 4 caracteres):",
+                "Guardar",
+                "Cancelar",
+                "Nueva contraseña");
+
+            if (string.IsNullOrWhiteSpace(nuevaClave))
+                return;
+
+            var (success, message) = await _databaseService.ResetPasswordAsync(correo.Trim(), nombre.Trim(), nuevaClave);
+            if (success)
+            {
+                _usuarioEntry.Text = correo.Trim();
+                _claveEntry.Text = nuevaClave;
+                await DisplayAlert("Contraseña actualizada", message, "OK");
+            }
+            else
+            {
+                await DisplayAlert("No se pudo cambiar", message, "OK");
             }
         };
 
@@ -120,7 +242,7 @@ public class LoginPage : ContentPage
                     new BoxView { HeightRequest = 1, BackgroundColor = _bordeCampo, Margin = new Thickness(0, 6) },
                     new Label
                     {
-                        Text = "Usuario",
+                        Text = "Usuario o correo",
                         FontSize = 14,
                         TextColor = _textoSecundario
                     },
@@ -132,7 +254,9 @@ public class LoginPage : ContentPage
                         TextColor = _textoSecundario
                     },
                     _claveEntry,
-                    btnEntrar
+                    btnEntrar,
+                    btnRegistrar,
+                    btnCambiarClave
                 }
             }
         };
@@ -146,8 +270,6 @@ public class LoginPage : ContentPage
         AplicarConfiguracionVisual();
         AppThemeHelper.AplicarTemaAPagina(this);
         LogoHelper.AplicarLogo(_logoLoginControl, alto: 88);
-
-
     }
 
     private void AplicarConfiguracionVisual()
@@ -176,6 +298,4 @@ public class LoginPage : ContentPage
             }
         }
     }
-   
-
 }
