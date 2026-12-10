@@ -73,6 +73,13 @@ public class MainPage : ContentPage
             onClick: async () => await Navigation.PushAsync(new RecipePage(_databaseService))
         );
 
+        var tarjetaEstadisticas = CrearTarjetaIconoGrande(
+            titulo: "Estadísticas y Ganancias",
+            icono: "📊",
+            colorAcento: Colors.Purple,
+            onClick: async () => await Navigation.PushAsync(new EstadisticasPage(_databaseService))
+        );
+
         var tarjetaConfiguracion = CrearTarjetaIconoGrande(
             titulo: "Configuración",
             icono: "⚙️",
@@ -116,6 +123,7 @@ public class MainPage : ContentPage
                 new RowDefinition { Height = GridLength.Auto },
                 new RowDefinition { Height = GridLength.Auto },
                 new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = GridLength.Auto },
                 new RowDefinition { Height = GridLength.Auto }
             }
         };
@@ -143,12 +151,17 @@ public class MainPage : ContentPage
         Grid.SetColumn(tarjetaRecetas, 0);
         gridOpciones.Children.Add(tarjetaRecetas);
 
-        Grid.SetRow(tarjetaConfiguracion, 2);
-        Grid.SetColumn(tarjetaConfiguracion, 1);
+        Grid.SetRow(tarjetaEstadisticas, 2);
+        Grid.SetColumn(tarjetaEstadisticas, 1);
+        gridOpciones.Children.Add(tarjetaEstadisticas);
+
+        // Fila 3
+        Grid.SetRow(tarjetaConfiguracion, 3);
+        Grid.SetColumn(tarjetaConfiguracion, 0);
         gridOpciones.Children.Add(tarjetaConfiguracion);
 
-        // Fila 3: Cerrar sesión en ancho completo de 2 columnas
-        Grid.SetRow(tarjetaCerrarSesion, 3);
+        // Fila 4: Cerrar sesión en ancho completo de 2 columnas
+        Grid.SetRow(tarjetaCerrarSesion, 4);
         Grid.SetColumn(tarjetaCerrarSesion, 0);
         Grid.SetColumnSpan(tarjetaCerrarSesion, 2);
         gridOpciones.Children.Add(tarjetaCerrarSesion);

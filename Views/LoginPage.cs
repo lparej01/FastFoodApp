@@ -35,7 +35,7 @@ public class LoginPage : ContentPage
 
         _lblTituloPosterior = new Label
         {
-            Text = "Pollos Parejo",
+            Text = "Login",
             FontSize = 15,
             FontAttributes = FontAttributes.Bold,
             TextColor = _textoSecundario,

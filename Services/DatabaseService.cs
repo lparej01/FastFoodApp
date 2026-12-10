@@ -50,9 +50,15 @@ public class DatabaseService
             {
                 await _database.InsertAllAsync(new[]
                 {
-                    new Categoria { Nombre = "Pollos y Brasas" },
+                    new Categoria { Nombre = "Salchipapas" },
+                    new Categoria { Nombre = "Pollo a la broaster" },
+                    new Categoria { Nombre = "Pollo Horneado" },
+                    new Categoria { Nombre = "Carnes" },
+                    new Categoria { Nombre = "Cochino Frito" },
+                    new Categoria { Nombre = "Pernil" },
                     new Categoria { Nombre = "Hamburguesas" },
-                    new Categoria { Nombre = "Acompañantes" },
+                    new Categoria { Nombre = "Cachapas" },
+                    new Categoria { Nombre = "Perros Calientes" },
                     new Categoria { Nombre = "Bebidas" }
                 });
             }
@@ -235,9 +241,17 @@ public class DatabaseService
     }
 
     // ==================== COMPRAS ====================
-    public async Task RegisterPurchaseAsync(int ingredientId, decimal quantity, decimal unitCost)
+    public async Task RegisterPurchaseAsync(
+        int ingredientId,
+        decimal quantity,
+        decimal montoOrUnitCost,
+        decimal? tasaDelDiaCompra = null,
+        bool montoEsTotalEnBolivares = false)
     {
         await Init();
+
+        if (quantity <= 0m)
+            return;
 
         var inventoryItem = await _database.Table<InventoryItem>()
                                            .Where(i => i.Id == ingredientId)
@@ -245,15 +259,24 @@ public class DatabaseService
 
         if (inventoryItem != null)
         {
-            decimal totalCost = quantity * unitCost;
+            decimal tasaSegura = (tasaDelDiaCompra.HasValue && tasaDelDiaCompra.Value > 0m)
+                ? tasaDelDiaCompra.Value
+                : 1m;
+
+            // Guarda el costo unitario en USD como referencia del dólar del día de compra
+            decimal unitCostUSD = montoEsTotalEnBolivares
+                ? (montoOrUnitCost / tasaSegura) / quantity
+                : (tasaDelDiaCompra.HasValue ? (montoOrUnitCost / tasaSegura) : montoOrUnitCost);
+
+            decimal totalCostUSD = quantity * unitCostUSD;
 
             var purchase = new PurchaseItem
             {
                 IngredientId = ingredientId,
                 IngredientName = inventoryItem.Nombre,
                 QuantityPurchased = quantity,
-                UnitCost = unitCost,
-                TotalCost = totalCost,
+                UnitCost = unitCostUSD,
+                TotalCost = totalCostUSD,
                 PurchaseDate = DateTime.Now
             };
 
@@ -425,5 +448,119 @@ public class DatabaseService
         }
 
         return (true, mensaje, alertasStockBajo);
+    }
+
+    // ==================== ESTADÍSTICAS Y GANANCIAS ====================
+    public sealed class EstadisticaGananciaDto
+    {
+        public decimal TasaAplicada { get; set; }
+        public decimal VentaTotalUSD { get; set; }
+        public decimal CostoTotalUSD { get; set; }
+        public decimal GananciaTotalUSD => VentaTotalUSD - CostoTotalUSD;
+
+        public decimal VentaTotalBs => VentaTotalUSD * TasaAplicada;
+        public decimal CostoTotalBs => CostoTotalUSD * TasaAplicada;
+        public decimal GananciaTotalBs => GananciaTotalUSD * TasaAplicada;
+
+        public List<DetalleGananciaPlatoDto> PorPlato { get; set; } = new();
+    }
+
+    public sealed class DetalleGananciaPlatoDto
+    {
+        public int PlatoId { get; set; }
+        public string NombrePlato { get; set; } = string.Empty;
+        public int UnidadesVendidas { get; set; }
+        public decimal VentaTotalUSD { get; set; }
+        public decimal CostoTotalUSD { get; set; }
+        public decimal GananciaUSD => VentaTotalUSD - CostoTotalUSD;
+    }
+
+    public async Task<EstadisticaGananciaDto> ObtenerEstadisticasGananciasAsync(
+        decimal tasaDelDia,
+        bool ventasEnBolivares = true,
+        bool comprasEnBolivares = false,
+        DateTime? desde = null,
+        DateTime? hasta = null)
+    {
+        await Init();
+
+        decimal tasaSegura = tasaDelDia > 0m ? tasaDelDia : 1m;
+        var platos = (await GetPlatosAsync()).ToDictionary(p => p.Id);
+        var compras = await GetPurchasesAsync();
+        var ordenes = await GetOrdersAsync();
+
+        if (desde.HasValue)
+            ordenes = ordenes.Where(o => o.Fecha >= desde.Value).ToList();
+
+        if (hasta.HasValue)
+            ordenes = ordenes.Where(o => o.Fecha <= hasta.Value).ToList();
+
+        // Costo unitario en USD por ingrediente (normalizado si alguna compra está en Bs.)
+        var ultimoCostoPorInsumoUSD = compras
+            .OrderByDescending(c => c.PurchaseDate)
+            .GroupBy(c => c.IngredientId)
+            .ToDictionary(
+                g => g.Key,
+                g => comprasEnBolivares
+                    ? g.First().UnitCost / tasaSegura
+                    : g.First().UnitCost
+            );
+
+        // Costo unitario en USD de cada plato según su receta
+        var costoUnitarioPorPlatoUSD = new Dictionary<int, decimal>();
+        foreach (var plato in platos.Values)
+        {
+            var recetas = await GetRecipesByMenuItemIdAsync(plato.Id);
+            decimal costoPlato = 0m;
+            foreach (var r in recetas)
+            {
+                ultimoCostoPorInsumoUSD.TryGetValue(r.InventoryItemId, out decimal costoUnit);
+                costoPlato += r.CantidadRequerida * costoUnit;
+            }
+            costoUnitarioPorPlatoUSD[plato.Id] = costoPlato;
+        }
+
+        var acumuladoPorPlato = new Dictionary<int, DetalleGananciaPlatoDto>();
+
+        foreach (var orden in ordenes)
+        {
+            var detalles = await GetOrderDetailsAsync(orden.Id);
+            foreach (var det in detalles)
+            {
+                costoUnitarioPorPlatoUSD.TryGetValue(det.MenuItemId, out decimal costoUnitPlatoUSD);
+                platos.TryGetValue(det.MenuItemId, out var platoInfo);
+
+                // Si la venta está en Bs. usando la tasa del día, se lleva a USD dividiendo entre la tasa
+                decimal precioUnitarioUSD = ventasEnBolivares
+                    ? det.PrecioVentaUSD / tasaSegura
+                    : det.PrecioVentaUSD;
+
+                if (!acumuladoPorPlato.TryGetValue(det.MenuItemId, out var fila))
+                {
+                    fila = new DetalleGananciaPlatoDto
+                    {
+                        PlatoId = det.MenuItemId,
+                        NombrePlato = platoInfo?.Nombre ?? $"Plato #{det.MenuItemId}"
+                    };
+                    acumuladoPorPlato[det.MenuItemId] = fila;
+                }
+
+                fila.UnidadesVendidas += det.Cantidad;
+                fila.VentaTotalUSD += precioUnitarioUSD * det.Cantidad;
+                fila.CostoTotalUSD += costoUnitPlatoUSD * det.Cantidad;
+            }
+        }
+
+        var listaPlatos = acumuladoPorPlato.Values
+            .OrderByDescending(x => x.GananciaUSD)
+            .ToList();
+
+        return new EstadisticaGananciaDto
+        {
+            TasaAplicada = tasaSegura,
+            VentaTotalUSD = listaPlatos.Sum(x => x.VentaTotalUSD),
+            CostoTotalUSD = listaPlatos.Sum(x => x.CostoTotalUSD),
+            PorPlato = listaPlatos
+        };
     }
 }
