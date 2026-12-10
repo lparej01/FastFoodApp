@@ -31,6 +31,18 @@ public class DatabaseService
             await _database.CreateTableAsync<OrderDetail>();
             await _database.CreateTableAsync<PurchaseItem>();
 
+            // Migración segura para bases de datos ya existentes (agrega columnas nuevas si faltan)
+            foreach (var sql in new[]
+            {
+                "ALTER TABLE Purchase ADD COLUMN TotalVES REAL DEFAULT 0",
+                "ALTER TABLE PurchaseItem ADD COLUMN TasaCambioVES REAL DEFAULT 1",
+                "ALTER TABLE PurchaseItem ADD COLUMN TotalVES REAL DEFAULT 0"
+            })
+            {
+                try { await _database.ExecuteAsync(sql); }
+                catch { /* La columna ya existe en la tabla */ }
+            }
+
             // Crear usuario Administrador por defecto si la tabla está vacía
             var adminCheck = await _database.Table<User>().CountAsync();
             if (adminCheck == 0)
@@ -240,7 +252,76 @@ public class DatabaseService
         return await _database.DeleteAsync(item);
     }
 
-    // ==================== COMPRAS ====================
+    // ==================== COMPRAS (CON TASA Y MONTO EN BOLÍVARES) ====================
+    public async Task<(bool Success, string Message)> RegistrarCompraConTasaAsync(
+        int ingredientId,
+        decimal quantity,
+        decimal costoUsd,
+        decimal tasaCambioVes)
+    {
+        await Init();
+
+        if (_database == null)
+            return (false, "No se pudo inicializar la conexión con SQLite.");
+
+        if (quantity <= 0m)
+            return (false, "La cantidad debe ser mayor que 0.");
+
+        if (costoUsd <= 0m)
+            return (false, "El costo en dólares debe ser mayor que 0.");
+
+        decimal tasaSegura = tasaCambioVes > 0m ? tasaCambioVes : 1m;
+        DateTime ahora = DateTime.Now;
+
+        var inventoryItem = await _database.Table<InventoryItem>()
+                                           .Where(i => i.Id == ingredientId)
+                                           .FirstOrDefaultAsync();
+
+        if (inventoryItem == null)
+            return (false, $"No se encontró el insumo con ID {ingredientId} en el inventario.");
+
+        try
+        {
+            // Regla acordada: Dólares × Tasa del día = Bolívares
+            decimal totalVes = costoUsd * tasaSegura;
+
+            var compraHeader = new Purchase
+            {
+                Fecha = ahora,
+                TotalUSD = costoUsd,
+                TasaCambioVES = tasaSegura,
+                TotalVES = totalVes
+            };
+            await _database.InsertAsync(compraHeader);
+
+            var purchaseItem = new PurchaseItem
+            {
+                IngredientId = ingredientId,
+                IngredientName = inventoryItem.Nombre,
+                QuantityPurchased = quantity,
+                UnitCost = costoUsd,
+                TotalCost = costoUsd,
+                TasaCambioVES = tasaSegura,
+                TotalVES = totalVes,
+                PurchaseDate = ahora
+            };
+            int filas = await _database.InsertAsync(purchaseItem);
+
+            inventoryItem.StockActual += (float)quantity;
+            await _database.UpdateAsync(inventoryItem);
+
+            if (filas <= 0)
+                return (false, "SQLite no insertó el registro en PurchaseItem.");
+
+            return (true, $"Compra guardada: {inventoryItem.Nombre} (+{quantity:0.##} {inventoryItem.UnidadMedida}) • ${costoUsd:F2} USD / Bs. {totalVes:F2}.");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Error al guardar compra en SQLite: {ex.Message}");
+        }
+    }
+
+    // Sobrecarga compatible si alguna vista llama a RegisterPurchaseAsync
     public async Task RegisterPurchaseAsync(
         int ingredientId,
         decimal quantity,
@@ -248,49 +329,27 @@ public class DatabaseService
         decimal? tasaDelDiaCompra = null,
         bool montoEsTotalEnBolivares = false)
     {
-        await Init();
+        decimal tasaSegura = (tasaDelDiaCompra.HasValue && tasaDelDiaCompra.Value > 0m)
+            ? tasaDelDiaCompra.Value
+            : 1m;
 
-        if (quantity <= 0m)
-            return;
+        decimal costoUsd = montoEsTotalEnBolivares
+            ? (montoOrUnitCost / tasaSegura)
+            : montoOrUnitCost;
 
-        var inventoryItem = await _database.Table<InventoryItem>()
-                                           .Where(i => i.Id == ingredientId)
-                                           .FirstOrDefaultAsync();
-
-        if (inventoryItem != null)
-        {
-            decimal tasaSegura = (tasaDelDiaCompra.HasValue && tasaDelDiaCompra.Value > 0m)
-                ? tasaDelDiaCompra.Value
-                : 1m;
-
-            // Guarda el costo unitario en USD como referencia del dólar del día de compra
-            decimal unitCostUSD = montoEsTotalEnBolivares
-                ? (montoOrUnitCost / tasaSegura) / quantity
-                : (tasaDelDiaCompra.HasValue ? (montoOrUnitCost / tasaSegura) : montoOrUnitCost);
-
-            decimal totalCostUSD = quantity * unitCostUSD;
-
-            var purchase = new PurchaseItem
-            {
-                IngredientId = ingredientId,
-                IngredientName = inventoryItem.Nombre,
-                QuantityPurchased = quantity,
-                UnitCost = unitCostUSD,
-                TotalCost = totalCostUSD,
-                PurchaseDate = DateTime.Now
-            };
-
-            await _database.InsertAsync(purchase);
-
-            inventoryItem.StockActual += (float)quantity;
-            await _database.UpdateAsync(inventoryItem);
-        }
+        await RegistrarCompraConTasaAsync(ingredientId, quantity, costoUsd, tasaSegura);
     }
 
     public async Task<List<PurchaseItem>> GetPurchasesAsync()
     {
         await Init();
         return await _database.Table<PurchaseItem>().OrderByDescending(p => p.PurchaseDate).ToListAsync();
+    }
+
+    public async Task<List<Purchase>> GetPurchaseHeadersAsync()
+    {
+        await Init();
+        return await _database.Table<Purchase>().OrderByDescending(p => p.Fecha).ToListAsync();
     }
 
     // ==================== RECETAS ====================
@@ -563,4 +622,6 @@ public class DatabaseService
             PorPlato = listaPlatos
         };
     }
+
+
 }

@@ -239,7 +239,8 @@ public class PurchaseView : ContentPage
         var compras = await _databaseService.GetPurchasesAsync();
         foreach (var c in compras.Take(20))
         {
-            decimal montoBsReferencia = c.UnitCost * tasaActual;
+            decimal tasaGuardada = c.TasaCambioVES > 0m ? c.TasaCambioVES : tasaActual;
+            decimal montoBsGuardado = c.TotalVES > 0m ? c.TotalVES : (c.UnitCost * tasaGuardada);
 
             _historialComprasLayout.Children.Add(new Border
             {
@@ -260,7 +261,7 @@ public class PurchaseView : ContentPage
                         },
                         new Label
                         {
-                            Text = $"Valor: ${c.UnitCost:F2} USD  |  Bs. {montoBsReferencia:F2} (Tasa: {tasaActual:F2})",
+                            Text = $"Valor: ${c.UnitCost:F2} USD  |  Bs. {montoBsGuardado:F2} (Tasa: {tasaGuardada:F2})",
                             FontSize = 12,
                             TextColor = paleta.TextoSecundario
                         },
@@ -305,7 +306,18 @@ public class PurchaseView : ContentPage
         Preferences.Default.Set("TasaDelDia", tasaDia.ToString("F2", CultureInfo.InvariantCulture));
 
         var ingrediente = _ingredientes[_pickerIngrediente.SelectedIndex];
-        await _databaseService.RegisterPurchaseAsync(ingrediente.Id, cantidad, costoUsd);
+        var (ok, mensaje) = await _databaseService.RegistrarCompraConTasaAsync(
+            ingredientId: ingrediente.Id,
+            quantity: cantidad,
+            costoUsd: costoUsd,
+            tasaCambioVes: tasaDia
+        );
+
+        if (!ok)
+        {
+            await DisplayAlert("Error al guardar", mensaje, "OK");
+            return;
+        }
 
         decimal montoBs = costoUsd * tasaDia;
 

@@ -36,6 +36,8 @@ public class Recipe
     public decimal CantidadRequerida { get; set; }
 }
 
+
+// tabla de registro de compras 
 public class Purchase
 {
     [PrimaryKey, AutoIncrement]
@@ -43,6 +45,9 @@ public class Purchase
     public DateTime Fecha { get; set; }
     public decimal TotalUSD { get; set; }
     public decimal TasaCambioVES { get; set; }
+    public decimal TotalVES { get; set; }
+
+
 }
 
 public class PurchaseDetail
@@ -77,6 +82,8 @@ public class OrderDetail
     public decimal CostoEstimadoUSD { get; set; }
 }
 
+
+
 public class PurchaseItem
 {
     [PrimaryKey, AutoIncrement]
@@ -87,7 +94,10 @@ public class PurchaseItem
 
     public decimal QuantityPurchased { get; set; }  // Cantidad que ingresa (ej. 5000 gramos, 10 litros)
     public decimal UnitCost { get; set; }           // Costo por unidad en USD
-    public decimal TotalCost { get; set; }          // QuantityPurchased * UnitCost
+    public decimal TotalCost { get; set; }          // Total en USD
+
+    public decimal TasaCambioVES { get; set; }      // Tasa del día aplicada al registrar la compra
+    public decimal TotalVES { get; set; }           // Monto en Bolívares de la compra
 
     public DateTime PurchaseDate { get; set; }      // Fecha y hora en que se realizó la compra
 }
