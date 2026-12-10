@@ -258,125 +258,53 @@ public class OrderPage : ContentPage
                 return;
             }
 
-            // 1. Calcular requerimientos totales por insumo antes de modificar la base de datos
-            var requerimientosPorInsumo = new Dictionary<int, float>();
-            var recetasPorItem = new Dictionary<int, List<Recipe>>();
-
-            foreach (var item in _carrito)
+            if (!TryParseTasa(_tasaEntry.Text, out decimal tasa))
             {
-                var recetas = await _databaseService.GetRecipesByMenuItemIdAsync(item.MenuItemId);
-                recetasPorItem[item.MenuItemId] = recetas;
-
-                foreach (var receta in recetas)
-                {
-                    float cantidadRequerida = (float)(receta.CantidadRequerida * item.Cantidad);
-                    if (requerimientosPorInsumo.ContainsKey(receta.InventoryItemId))
-                        requerimientosPorInsumo[receta.InventoryItemId] += cantidadRequerida;
-                    else
-                        requerimientosPorInsumo[receta.InventoryItemId] = cantidadRequerida;
-                }
-            }
-
-            // 2. Verificar si existe stock suficiente para cada insumo requerido
-            var faltantes = new List<string>();
-            var insumosCargados = new Dictionary<int, InventoryItem>();
-
-            foreach (var kvp in requerimientosPorInsumo)
-            {
-                int insumoId = kvp.Key;
-                float requerido = kvp.Value;
-                var insumo = await _databaseService.GetInventoryItemByIdAsync(insumoId);
-
-                if (insumo == null)
-                {
-                    faltantes.Add($"- Insumo #{insumoId}: no encontrado en inventario (requerido: {requerido:0.##})");
-                }
-                else
-                {
-                    insumosCargados[insumoId] = insumo;
-                    if (insumo.StockActual < requerido)
-                    {
-                        faltantes.Add(
-                            $"- {insumo.Nombre}: disponible {insumo.StockActual:0.##} {insumo.UnidadMedida}, requerido {requerido:0.##} {insumo.UnidadMedida}");
-                    }
-                }
-            }
-
-            if (faltantes.Count > 0)
-            {
-                string mensajeFaltantes = "No hay stock suficiente para confirmar el pedido:\n\n" +
-                                         string.Join("\n", faltantes);
-                await DisplayAlert("Stock Insuficiente", mensajeFaltantes, "OK");
+                await DisplayAlert("Aviso", "Ingresa una tasa del día válida en VES mayor que 0 antes de confirmar.", "OK");
                 return;
             }
 
-            // 3. Guardar pedido, descontar inventario y registrar detalle
-            decimal tasa = ObtenerTasaActual();
             GuardarTasaDelDia(tasa);
-
-            decimal totalUsd = _carrito.Sum(x => x.SubtotalUSD);
 
             var order = new Order
             {
                 UserId = 1,
                 Fecha = DateTime.Now,
-                TotalUSD = totalUsd,
+                TotalUSD = _carrito.Sum(x => x.SubtotalUSD),
                 TasaCambioVES = tasa,
                 Estado = "Completado"
             };
 
-            await _databaseService.SaveOrderAsync(order);
-
-            var insumosBajoMinimo = new Dictionary<int, InventoryItem>();
-
+            var detalles = new List<OrderDetail>();
             foreach (var item in _carrito)
             {
-                var recetas = recetasPorItem[item.MenuItemId];
+                decimal costoLineaBs = await _databaseService.CalcularCostoEstimadoLineaBsAsync(
+                    item.MenuItemId,
+                    item.Cantidad,
+                    tasa);
 
-                foreach (var receta in recetas)
+                detalles.Add(new OrderDetail
                 {
-                    if (insumosCargados.TryGetValue(receta.InventoryItemId, out var insumo))
-                    {
-                        float cantidadADescontar = (float)(receta.CantidadRequerida * item.Cantidad);
-                        insumo.StockActual = Math.Max(0f, insumo.StockActual - cantidadADescontar);
-                        await _databaseService.UpdateInventoryItemAsync(insumo);
-
-                        if (insumo.StockActual <= insumo.StockMinimo)
-                        {
-                            insumosBajoMinimo[insumo.Id] = insumo;
-                        }
-                    }
-                }
-
-                var detail = new OrderDetail
-                {
-                    OrderId = order.Id,
                     MenuItemId = item.MenuItemId,
                     Cantidad = item.Cantidad,
                     PrecioVentaUSD = item.PrecioUnitarioUSD,
-                    CostoEstimadoUSD = 0m
-                };
-
-                await _databaseService.SaveOrderDetailAsync(detail);
+                    CostoEstimadoVES = costoLineaBs,
+                    TasaCambioVES = tasa
+                });
             }
 
-            decimal totalVes = totalUsd * tasa;
-            await DisplayAlert(
-                "Pedido Guardado",
-                $"Pedido #{order.Id} registrado por ${totalUsd:F2} USD ({totalVes:F2} VES) e inventario actualizado.",
-                "OK");
+            var (success, message, _) = await _databaseService.ConfirmarPedidoYDescontarStockAsync(
+                order,
+                detalles,
+                tasa);
 
-            if (insumosBajoMinimo.Count > 0)
+            if (!success)
             {
-                var lineasAlerta = insumosBajoMinimo.Values.Select(i =>
-                    $"- {i.Nombre}: actual {i.StockActual:0.##} {i.UnidadMedida} (mínimo: {i.StockMinimo:0.##} {i.UnidadMedida})");
-
-                await DisplayAlert(
-                    "Alerta de Stock Mínimo",
-                    "Los siguientes insumos quedaron iguales o por debajo de su stock mínimo:\n\n" +
-                    string.Join("\n", lineasAlerta),
-                    "OK");
+                await DisplayAlert("No se pudo confirmar", message, "OK");
+                return;
             }
+
+            await DisplayAlert("Pedido Guardado", message, "OK");
 
             _carrito.Clear();
             ActualizarTotal();

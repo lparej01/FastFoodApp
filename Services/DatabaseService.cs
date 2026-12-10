@@ -36,7 +36,9 @@ public class DatabaseService
             {
                 "ALTER TABLE Purchase ADD COLUMN TotalVES REAL DEFAULT 0",
                 "ALTER TABLE PurchaseItem ADD COLUMN TasaCambioVES REAL DEFAULT 1",
-                "ALTER TABLE PurchaseItem ADD COLUMN TotalVES REAL DEFAULT 0"
+                "ALTER TABLE PurchaseItem ADD COLUMN TotalVES REAL DEFAULT 0",
+                "ALTER TABLE OrderDetail ADD COLUMN CostoEstimadoVES REAL DEFAULT 0",
+                "ALTER TABLE OrderDetail ADD COLUMN TasaCambioVES REAL DEFAULT 1"
             })
             {
                 try { await _database.ExecuteAsync(sql); }
@@ -321,7 +323,6 @@ public class DatabaseService
         }
     }
 
-    // Sobrecarga compatible si alguna vista llama a RegisterPurchaseAsync
     public async Task RegisterPurchaseAsync(
         int ingredientId,
         decimal quantity,
@@ -382,6 +383,81 @@ public class DatabaseService
         return await _database.DeleteAsync(recipe);
     }
 
+    // ==================== CÁLCULO DE COSTO DE RECETA EN BOLÍVARES ====================
+    private static decimal CalcularCostoUnitarioInsumoBs(IEnumerable<PurchaseItem> comprasInsumo, decimal tasaRespaldo)
+    {
+        var validas = comprasInsumo
+            .Where(c => c.QuantityPurchased > 0m && (c.TotalVES > 0m || c.TotalCost > 0m || c.UnitCost > 0m))
+            .OrderByDescending(c => c.PurchaseDate)
+            .ToList();
+
+        if (validas.Count == 0)
+            return 0m;
+
+        // Costo promedio ponderado por unidad comprada en Bs. usando la tasa de cada compra
+        decimal sumaTotalBs = 0m;
+        decimal sumaCantidad = 0m;
+
+        foreach (var c in validas)
+        {
+            decimal tasaCompra = c.TasaCambioVES > 0m ? c.TasaCambioVES : tasaRespaldo;
+            decimal montoCompraBs = c.TotalVES > 0m
+                ? c.TotalVES
+                : (c.TotalCost > 0m ? c.TotalCost : c.UnitCost) * tasaCompra;
+
+            sumaTotalBs += montoCompraBs;
+            sumaCantidad += c.QuantityPurchased;
+        }
+
+        return sumaCantidad > 0m ? (sumaTotalBs / sumaCantidad) : 0m;
+    }
+
+    public async Task<(decimal CostoLineaBs, string Diagnostico)> CalcularCostoEstimadoConDiagnosticoAsync(
+        int menuItemId,
+        int cantidadPlatos,
+        decimal tasaRespaldo = 1m)
+    {
+        await Init();
+
+        if (cantidadPlatos <= 0)
+            return (0m, "Cantidad <= 0");
+
+        decimal tasaSegura = tasaRespaldo > 0m ? tasaRespaldo : 1m;
+        var recetas = await GetRecipesByMenuItemIdAsync(menuItemId);
+        if (recetas.Count == 0)
+            return (0m, $"El plato ID {menuItemId} no tiene ingredientes en Recipe.");
+
+        var compras = await GetPurchasesAsync();
+        decimal costoUnitarioPlatoBs = 0m;
+        var sinCompras = new List<int>();
+
+        foreach (var receta in recetas)
+        {
+            var comprasDelInsumo = compras.Where(c => c.IngredientId == receta.InventoryItemId).ToList();
+            if (comprasDelInsumo.Count == 0)
+            {
+                sinCompras.Add(receta.InventoryItemId);
+                continue;
+            }
+
+            decimal costoUnitarioInsumoBs = CalcularCostoUnitarioInsumoBs(comprasDelInsumo, tasaSegura);
+            costoUnitarioPlatoBs += costoUnitarioInsumoBs * receta.CantidadRequerida;
+        }
+
+        decimal totalLineaBs = Math.Round(costoUnitarioPlatoBs * cantidadPlatos, 4);
+
+        if (totalLineaBs <= 0m && sinCompras.Count > 0)
+            return (0m, $"Insumos sin compras registradas (IDs: {string.Join(", ", sinCompras)}).");
+
+        return (totalLineaBs, "OK");
+    }
+
+    public async Task<decimal> CalcularCostoEstimadoLineaBsAsync(int menuItemId, int cantidadPlatos, decimal tasaRespaldo = 1m)
+    {
+        var (costo, _) = await CalcularCostoEstimadoConDiagnosticoAsync(menuItemId, cantidadPlatos, tasaRespaldo);
+        return costo;
+    }
+
     // ==================== PEDIDOS Y DESCUENTO DE STOCK ====================
     public async Task<int> SaveOrderAsync(Order order)
     {
@@ -417,7 +493,8 @@ public class DatabaseService
 
     public async Task<(bool Success, string Message, List<string> LowStockAlerts)> ConfirmarPedidoYDescontarStockAsync(
         Order order,
-        IEnumerable<OrderDetail> details)
+        IEnumerable<OrderDetail> details,
+        decimal tasaVentaActual = 1m)
     {
         await Init();
 
@@ -426,6 +503,10 @@ public class DatabaseService
         {
             return (false, "El pedido no tiene platos agregados.", new List<string>());
         }
+
+        decimal tasaVentaSegura = tasaVentaActual > 0m
+            ? tasaVentaActual
+            : (order.TasaCambioVES > 0m ? order.TasaCambioVES : 1m);
 
         // 1. Acumular consumo total por InventoryItemId según recetas de cada plato vendido
         var consumoPorIngrediente = new Dictionary<int, decimal>();
@@ -437,13 +518,9 @@ public class DatabaseService
             {
                 decimal consumoTotal = receta.CantidadRequerida * detail.Cantidad;
                 if (consumoPorIngrediente.ContainsKey(receta.InventoryItemId))
-                {
                     consumoPorIngrediente[receta.InventoryItemId] += consumoTotal;
-                }
                 else
-                {
                     consumoPorIngrediente[receta.InventoryItemId] = consumoTotal;
-                }
             }
         }
 
@@ -472,17 +549,36 @@ public class DatabaseService
             itemsParaActualizar.Add((item, nuevoStock));
         }
 
-        // 3. Calcular total, guardar pedido y detalles con su OrderId
+        // 3. Calcular total, guardar pedido y detalles con CostoEstimadoVES y TasaCambioVES
         order.Fecha = DateTime.Now;
         order.TotalUSD = detallesLista.Sum(d => d.PrecioVentaUSD * d.Cantidad);
+        order.TasaCambioVES = tasaVentaSegura;
         if (string.IsNullOrWhiteSpace(order.Estado))
             order.Estado = "Completado";
 
         await SaveOrderAsync(order);
 
+        var avisosCosto = new List<string>();
+
         foreach (var detail in detallesLista)
         {
             detail.OrderId = order.Id;
+            detail.TasaCambioVES = tasaVentaSegura;
+
+            var (costoCalculadoBs, diagnostico) = await CalcularCostoEstimadoConDiagnosticoAsync(
+                detail.MenuItemId,
+                detail.Cantidad,
+                tasaVentaSegura);
+
+            if (costoCalculadoBs > 0m)
+            {
+                detail.CostoEstimadoVES = costoCalculadoBs;
+            }
+            else if (detail.CostoEstimadoVES <= 0m)
+            {
+                avisosCosto.Add($"• Plato #{detail.MenuItemId}: {diagnostico}");
+            }
+
             await SaveOrderDetailAsync(detail);
         }
 
@@ -500,7 +596,15 @@ public class DatabaseService
             }
         }
 
-        string mensaje = $"Pedido #{order.Id} confirmado por ${order.TotalUSD:F2} USD y stock descontado.";
+        decimal totalBs = order.TotalUSD * tasaVentaSegura;
+        decimal costoTotalPedidoBs = detallesLista.Sum(d => d.CostoEstimadoVES);
+        string mensaje = $"Pedido #{order.Id} confirmado por ${order.TotalUSD:F2} USD (Bs. {totalBs:F2}).\nCosto estimado insumos: Bs. {costoTotalPedidoBs:F2}.";
+
+        if (avisosCosto.Count > 0)
+        {
+            mensaje += "\n\nℹ️ Costo en Bs. 0 en:\n" + string.Join("\n", avisosCosto);
+        }
+
         if (alertasStockBajo.Count > 0)
         {
             mensaje += "\n\n⚠️ Alertas de stock bajo/mínimo:\n" + string.Join("\n", alertasStockBajo);
@@ -509,17 +613,17 @@ public class DatabaseService
         return (true, mensaje, alertasStockBajo);
     }
 
-    // ==================== ESTADÍSTICAS Y GANANCIAS ====================
+    // ==================== ESTADÍSTICAS Y GANANCIAS (CÁLCULO EN BOLÍVARES) ====================
     public sealed class EstadisticaGananciaDto
     {
         public decimal TasaAplicada { get; set; }
+        public decimal VentaTotalBs { get; set; }
+        public decimal CostoTotalBs { get; set; }
+        public decimal GananciaTotalBs => VentaTotalBs - CostoTotalBs;
+
         public decimal VentaTotalUSD { get; set; }
         public decimal CostoTotalUSD { get; set; }
         public decimal GananciaTotalUSD => VentaTotalUSD - CostoTotalUSD;
-
-        public decimal VentaTotalBs => VentaTotalUSD * TasaAplicada;
-        public decimal CostoTotalBs => CostoTotalUSD * TasaAplicada;
-        public decimal GananciaTotalBs => GananciaTotalUSD * TasaAplicada;
 
         public List<DetalleGananciaPlatoDto> PorPlato { get; set; } = new();
     }
@@ -529,6 +633,11 @@ public class DatabaseService
         public int PlatoId { get; set; }
         public string NombrePlato { get; set; } = string.Empty;
         public int UnidadesVendidas { get; set; }
+
+        public decimal VentaTotalBs { get; set; }
+        public decimal CostoTotalBs { get; set; }
+        public decimal GananciaBs => VentaTotalBs - CostoTotalBs;
+
         public decimal VentaTotalUSD { get; set; }
         public decimal CostoTotalUSD { get; set; }
         public decimal GananciaUSD => VentaTotalUSD - CostoTotalUSD;
@@ -536,14 +645,12 @@ public class DatabaseService
 
     public async Task<EstadisticaGananciaDto> ObtenerEstadisticasGananciasAsync(
         decimal tasaDelDia,
-        bool ventasEnBolivares = true,
-        bool comprasEnBolivares = false,
         DateTime? desde = null,
         DateTime? hasta = null)
     {
         await Init();
 
-        decimal tasaSegura = tasaDelDia > 0m ? tasaDelDia : 1m;
+        decimal tasaRespaldo = tasaDelDia > 0m ? tasaDelDia : 1m;
         var platos = (await GetPlatosAsync()).ToDictionary(p => p.Id);
         var compras = await GetPurchasesAsync();
         var ordenes = await GetOrdersAsync();
@@ -554,29 +661,18 @@ public class DatabaseService
         if (hasta.HasValue)
             ordenes = ordenes.Where(o => o.Fecha <= hasta.Value).ToList();
 
-        // Costo unitario en USD por ingrediente (normalizado si alguna compra está en Bs.)
-        var ultimoCostoPorInsumoUSD = compras
-            .OrderByDescending(c => c.PurchaseDate)
-            .GroupBy(c => c.IngredientId)
-            .ToDictionary(
-                g => g.Key,
-                g => comprasEnBolivares
-                    ? g.First().UnitCost / tasaSegura
-                    : g.First().UnitCost
-            );
-
-        // Costo unitario en USD de cada plato según su receta
-        var costoUnitarioPorPlatoUSD = new Dictionary<int, decimal>();
+        var costoUnitarioPorPlatoBs = new Dictionary<int, decimal>();
         foreach (var plato in platos.Values)
         {
             var recetas = await GetRecipesByMenuItemIdAsync(plato.Id);
-            decimal costoPlato = 0m;
+            decimal costoPlatoBs = 0m;
             foreach (var r in recetas)
             {
-                ultimoCostoPorInsumoUSD.TryGetValue(r.InventoryItemId, out decimal costoUnit);
-                costoPlato += r.CantidadRequerida * costoUnit;
+                var comprasInsumo = compras.Where(c => c.IngredientId == r.InventoryItemId);
+                decimal costoUnitInsumoBs = CalcularCostoUnitarioInsumoBs(comprasInsumo, tasaRespaldo);
+                costoPlatoBs += r.CantidadRequerida * costoUnitInsumoBs;
             }
-            costoUnitarioPorPlatoUSD[plato.Id] = costoPlato;
+            costoUnitarioPorPlatoBs[plato.Id] = costoPlatoBs;
         }
 
         var acumuladoPorPlato = new Dictionary<int, DetalleGananciaPlatoDto>();
@@ -586,13 +682,20 @@ public class DatabaseService
             var detalles = await GetOrderDetailsAsync(orden.Id);
             foreach (var det in detalles)
             {
-                costoUnitarioPorPlatoUSD.TryGetValue(det.MenuItemId, out decimal costoUnitPlatoUSD);
                 platos.TryGetValue(det.MenuItemId, out var platoInfo);
 
-                // Si la venta está en Bs. usando la tasa del día, se lleva a USD dividiendo entre la tasa
-                decimal precioUnitarioUSD = ventasEnBolivares
-                    ? det.PrecioVentaUSD / tasaSegura
-                    : det.PrecioVentaUSD;
+                decimal tasaVentaLinea = det.TasaCambioVES > 0m
+                    ? det.TasaCambioVES
+                    : (orden.TasaCambioVES > 0m ? orden.TasaCambioVES : tasaRespaldo);
+
+                decimal ventaLineaUSD = det.PrecioVentaUSD * det.Cantidad;
+                decimal ventaLineaBs = ventaLineaUSD * tasaVentaLinea;
+
+                decimal costoLineaBs = det.CostoEstimadoVES > 0m
+                    ? det.CostoEstimadoVES
+                    : (costoUnitarioPorPlatoBs.TryGetValue(det.MenuItemId, out decimal cuBs) ? cuBs * det.Cantidad : 0m);
+
+                decimal costoLineaUSD = tasaVentaLinea > 0m ? (costoLineaBs / tasaVentaLinea) : 0m;
 
                 if (!acumuladoPorPlato.TryGetValue(det.MenuItemId, out var fila))
                 {
@@ -605,23 +708,54 @@ public class DatabaseService
                 }
 
                 fila.UnidadesVendidas += det.Cantidad;
-                fila.VentaTotalUSD += precioUnitarioUSD * det.Cantidad;
-                fila.CostoTotalUSD += costoUnitPlatoUSD * det.Cantidad;
+                fila.VentaTotalBs += ventaLineaBs;
+                fila.CostoTotalBs += costoLineaBs;
+                fila.VentaTotalUSD += ventaLineaUSD;
+                fila.CostoTotalUSD += costoLineaUSD;
             }
         }
 
         var listaPlatos = acumuladoPorPlato.Values
-            .OrderByDescending(x => x.GananciaUSD)
+            .OrderByDescending(x => x.GananciaBs)
             .ToList();
 
         return new EstadisticaGananciaDto
         {
-            TasaAplicada = tasaSegura,
+            TasaAplicada = tasaRespaldo,
+            VentaTotalBs = listaPlatos.Sum(x => x.VentaTotalBs),
+            CostoTotalBs = listaPlatos.Sum(x => x.CostoTotalBs),
             VentaTotalUSD = listaPlatos.Sum(x => x.VentaTotalUSD),
             CostoTotalUSD = listaPlatos.Sum(x => x.CostoTotalUSD),
             PorPlato = listaPlatos
         };
     }
+    // ==================== REINICIAR BASE DE DATOS A CERO ====================
+    public async Task<(bool Success, string Message)> ReiniciarBaseDeDatosACeroAsync()
+    {
+        try
+        {
+            if (_database != null)
+            {
+                await _database.CloseAsync();
+                _database = null;
+            }
 
+            _isInitialized = false;
 
+            var databasePath = Path.Combine(FileSystem.AppDataDirectory, "FastFoodBusiness.db3");
+            if (File.Exists(databasePath))
+            {
+                File.Delete(databasePath);
+            }
+
+            // Re-inicializa todas las tablas limpias con el esquema actualizado
+            await Init();
+
+            return (true, "Base de datos reiniciada a cero correctamente. Todas las tablas y estadísticas están limpias.");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"No se pudo reiniciar la base de datos: {ex.Message}");
+        }
+    }
 }

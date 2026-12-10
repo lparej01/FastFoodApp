@@ -7,6 +7,9 @@ namespace FastFoodApp.Views;
 
 public class PurchaseView : ContentPage
 {
+    private const string PrefUltimaTasa = "FastFoodApp_UltimaTasaVES";
+    private const string PrefFechaUltimaTasa = "FastFoodApp_FechaUltimaTasa";
+
     private readonly DatabaseService _databaseService;
     private readonly Picker _pickerIngrediente;
     private readonly Entry _txtCantidad;
@@ -36,11 +39,12 @@ public class PurchaseView : ContentPage
 
         _txtCantidad = new Entry
         {
-            Placeholder = "Cantidad (ej. 10)",
+            Placeholder = "Cantidad comprada (ej. 10)",
             Keyboard = Keyboard.Numeric,
             TextColor = paleta.TextoPrincipal,
             BackgroundColor = paleta.FondoTarjeta
         };
+        _txtCantidad.TextChanged += (_, _) => RecalcularDesdeUsd();
 
         _txtTasaDia = new Entry
         {
@@ -54,7 +58,7 @@ public class PurchaseView : ContentPage
 
         _txtCostoUsd = new Entry
         {
-            Placeholder = "Costo en Dólares ($ USD)",
+            Placeholder = "Total compra en Dólares ($ USD)",
             Keyboard = Keyboard.Numeric,
             TextColor = paleta.TextoPrincipal,
             BackgroundColor = paleta.FondoTarjeta
@@ -63,7 +67,7 @@ public class PurchaseView : ContentPage
 
         _txtMontoBolivares = new Entry
         {
-            Placeholder = "Monto en Bolívares (Bs.)",
+            Placeholder = "Total compra en Bolívares (Bs.)",
             Keyboard = Keyboard.Numeric,
             TextColor = paleta.TextoPrincipal,
             BackgroundColor = paleta.FondoTarjeta
@@ -73,7 +77,7 @@ public class PurchaseView : ContentPage
         _lblResumenConversion = new Label
         {
             Text = "$0.00 USD  ×  Tasa 1.00  =  Bs. 0.00",
-            FontSize = 15,
+            FontSize = 14,
             FontAttributes = FontAttributes.Bold,
             TextColor = Colors.Teal
         };
@@ -110,13 +114,13 @@ public class PurchaseView : ContentPage
                     },
                     new Label { Text = "Insumo:", TextColor = paleta.TextoSecundario, FontSize = 13 },
                     _pickerIngrediente,
-                    new Label { Text = "Cantidad:", TextColor = paleta.TextoSecundario, FontSize = 13 },
+                    new Label { Text = "Cantidad comprada:", TextColor = paleta.TextoSecundario, FontSize = 13 },
                     _txtCantidad,
-                    new Label { Text = "Tasa del día (Bs. por $1):", TextColor = paleta.TextoSecundario, FontSize = 13 },
+                    new Label { Text = "Tasa de compra (Bs. por $1):", TextColor = paleta.TextoSecundario, FontSize = 13 },
                     _txtTasaDia,
-                    new Label { Text = "Costo en Dólares ($ USD):", TextColor = paleta.TextoSecundario, FontSize = 13 },
+                    new Label { Text = "Total de la compra en Dólares ($ USD):", TextColor = paleta.TextoSecundario, FontSize = 13 },
                     _txtCostoUsd,
-                    new Label { Text = "Conversión en Bolívares (Bs.):", TextColor = paleta.TextoSecundario, FontSize = 13 },
+                    new Label { Text = "Total de la compra en Bolívares (Bs.):", TextColor = paleta.TextoSecundario, FontSize = 13 },
                     _txtMontoBolivares,
                     new Border
                     {
@@ -154,7 +158,10 @@ public class PurchaseView : ContentPage
 
     private static decimal ObtenerTasaGuardada()
     {
-        string raw = Preferences.Default.Get("TasaDelDia", "1");
+        string raw = Preferences.Default.Get(PrefUltimaTasa, string.Empty);
+        if (string.IsNullOrWhiteSpace(raw))
+            raw = Preferences.Default.Get("TasaDelDia", "1");
+
         if (decimal.TryParse(raw, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal tasa) && tasa > 0m)
             return tasa;
 
@@ -185,6 +192,7 @@ public class PurchaseView : ContentPage
         {
             IntentarLeerDecimal(_txtTasaDia.Text, out decimal tasa);
             IntentarLeerDecimal(_txtCostoUsd.Text, out decimal costoUsd);
+            IntentarLeerDecimal(_txtCantidad.Text, out decimal cantidad);
 
             decimal tasaSegura = tasa > 0m ? tasa : 1m;
             decimal montoBs = costoUsd * tasaSegura;
@@ -193,7 +201,10 @@ public class PurchaseView : ContentPage
                 ? montoBs.ToString("F2", CultureInfo.InvariantCulture)
                 : "0.00";
 
-            _lblResumenConversion.Text = $"${costoUsd:F2} USD  ×  {tasaSegura:F2}  =  Bs. {montoBs:F2}";
+            decimal costoUnitBs = cantidad > 0m ? (montoBs / cantidad) : 0m;
+            _lblResumenConversion.Text = cantidad > 0m
+                ? $"${costoUsd:F2} USD × {tasaSegura:F2} = Bs. {montoBs:F2} (Unitario: Bs. {costoUnitBs:F2})"
+                : $"${costoUsd:F2} USD × {tasaSegura:F2} = Bs. {montoBs:F2}";
         }
         finally
         {
@@ -211,6 +222,7 @@ public class PurchaseView : ContentPage
         {
             IntentarLeerDecimal(_txtTasaDia.Text, out decimal tasa);
             IntentarLeerDecimal(_txtMontoBolivares.Text, out decimal montoBs);
+            IntentarLeerDecimal(_txtCantidad.Text, out decimal cantidad);
 
             decimal tasaSegura = tasa > 0m ? tasa : 1m;
             decimal costoUsd = montoBs / tasaSegura;
@@ -219,7 +231,10 @@ public class PurchaseView : ContentPage
                 ? costoUsd.ToString("F4", CultureInfo.InvariantCulture)
                 : "0.00";
 
-            _lblResumenConversion.Text = $"${costoUsd:F2} USD  ×  {tasaSegura:F2}  =  Bs. {montoBs:F2}";
+            decimal costoUnitBs = cantidad > 0m ? (montoBs / cantidad) : 0m;
+            _lblResumenConversion.Text = cantidad > 0m
+                ? $"${costoUsd:F2} USD × {tasaSegura:F2} = Bs. {montoBs:F2} (Unitario: Bs. {costoUnitBs:F2})"
+                : $"${costoUsd:F2} USD × {tasaSegura:F2} = Bs. {montoBs:F2}";
         }
         finally
         {
@@ -240,7 +255,9 @@ public class PurchaseView : ContentPage
         foreach (var c in compras.Take(20))
         {
             decimal tasaGuardada = c.TasaCambioVES > 0m ? c.TasaCambioVES : tasaActual;
-            decimal montoBsGuardado = c.TotalVES > 0m ? c.TotalVES : (c.UnitCost * tasaGuardada);
+            decimal totalUsdGuardado = c.TotalCost > 0m ? c.TotalCost : c.UnitCost;
+            decimal montoBsGuardado = c.TotalVES > 0m ? c.TotalVES : (totalUsdGuardado * tasaGuardada);
+            decimal unitarioBs = c.QuantityPurchased > 0m ? (montoBsGuardado / c.QuantityPurchased) : 0m;
 
             _historialComprasLayout.Children.Add(new Border
             {
@@ -261,13 +278,13 @@ public class PurchaseView : ContentPage
                         },
                         new Label
                         {
-                            Text = $"Valor: ${c.UnitCost:F2} USD  |  Bs. {montoBsGuardado:F2} (Tasa: {tasaGuardada:F2})",
+                            Text = $"Total: ${totalUsdGuardado:F2} USD  |  Bs. {montoBsGuardado:F2} (Tasa: {tasaGuardada:F2})",
                             FontSize = 12,
                             TextColor = paleta.TextoSecundario
                         },
                         new Label
                         {
-                            Text = $"{c.PurchaseDate:dd/MM/yyyy HH:mm}",
+                            Text = $"Costo unitario: Bs. {unitarioBs:F2}  •  {c.PurchaseDate:dd/MM/yyyy HH:mm}",
                             FontSize = 11,
                             TextColor = paleta.Placeholder
                         }
@@ -303,7 +320,9 @@ public class PurchaseView : ContentPage
             return;
         }
 
-        Preferences.Default.Set("TasaDelDia", tasaDia.ToString("F2", CultureInfo.InvariantCulture));
+        string hoy = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        Preferences.Default.Set(PrefUltimaTasa, tasaDia.ToString("F2", CultureInfo.InvariantCulture));
+        Preferences.Default.Set(PrefFechaUltimaTasa, hoy);
 
         var ingrediente = _ingredientes[_pickerIngrediente.SelectedIndex];
         var (ok, mensaje) = await _databaseService.RegistrarCompraConTasaAsync(
@@ -319,13 +338,7 @@ public class PurchaseView : ContentPage
             return;
         }
 
-        decimal montoBs = costoUsd * tasaDia;
-
-        await DisplayAlert(
-            "Compra registrada",
-            $"{ingrediente.Nombre}: ${costoUsd:F2} USD × {tasaDia:F2} = Bs. {montoBs:F2}.",
-            "OK"
-        );
+        await DisplayAlert("Compra registrada", mensaje, "OK");
 
         _txtCantidad.Text = string.Empty;
         _txtCostoUsd.Text = string.Empty;

@@ -123,7 +123,6 @@ public class MainPage : ContentPage
                 new RowDefinition { Height = GridLength.Auto },
                 new RowDefinition { Height = GridLength.Auto },
                 new RowDefinition { Height = GridLength.Auto },
-                new RowDefinition { Height = GridLength.Auto },
                 new RowDefinition { Height = GridLength.Auto }
             }
         };
@@ -155,15 +154,13 @@ public class MainPage : ContentPage
         Grid.SetColumn(tarjetaEstadisticas, 1);
         gridOpciones.Children.Add(tarjetaEstadisticas);
 
-        // Fila 3
+        // Fila 3: Configuración y Cerrar sesión lado a lado en una misma línea
         Grid.SetRow(tarjetaConfiguracion, 3);
         Grid.SetColumn(tarjetaConfiguracion, 0);
         gridOpciones.Children.Add(tarjetaConfiguracion);
 
-        // Fila 4: Cerrar sesión en ancho completo de 2 columnas
-        Grid.SetRow(tarjetaCerrarSesion, 4);
-        Grid.SetColumn(tarjetaCerrarSesion, 0);
-        Grid.SetColumnSpan(tarjetaCerrarSesion, 2);
+        Grid.SetRow(tarjetaCerrarSesion, 3);
+        Grid.SetColumn(tarjetaCerrarSesion, 1);
         gridOpciones.Children.Add(tarjetaCerrarSesion);
 
         Content = new ScrollView

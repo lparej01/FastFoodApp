@@ -6,24 +6,28 @@ namespace FastFoodApp.Views;
 
 public class EstadisticasPage : ContentPage
 {
+    private const string PrefUltimaTasa = "FastFoodApp_UltimaTasaVES";
+
     private enum FiltroFecha
     {
-        Hoy,
         Ultimos7Dias,
+        UltimoMes,
         Todo
     }
 
     private readonly DatabaseService _databaseService;
-    private readonly Button _btnHoy;
     private readonly Button _btn7Dias;
+    private readonly Button _btn1Mes;
     private readonly Button _btnTodo;
+    private readonly Button _btnReiniciarBd;
     private readonly Label _lblPeriodoActivo;
+    private readonly Label _lblTasasReferencia;
     private readonly Label _lblVentas;
     private readonly Label _lblCostos;
     private readonly Label _lblGanancia;
     private readonly VerticalStackLayout _listaPlatosLayout;
 
-    private FiltroFecha _filtroActual = FiltroFecha.Todo;
+    private FiltroFecha _filtroActual = FiltroFecha.Ultimos7Dias;
 
     public EstadisticasPage(DatabaseService databaseService)
     {
@@ -33,14 +37,6 @@ public class EstadisticasPage : ContentPage
         var paleta = AppThemeHelper.ObtenerTemaActual();
         BackgroundColor = paleta.FondoPagina;
 
-        _btnHoy = new Button
-        {
-            Text = "Hoy",
-            FontAttributes = FontAttributes.Bold,
-            HeightRequest = 40
-        };
-        _btnHoy.Clicked += async (_, _) => await AplicarFiltroAsync(FiltroFecha.Hoy);
-
         _btn7Dias = new Button
         {
             Text = "7 días",
@@ -48,6 +44,14 @@ public class EstadisticasPage : ContentPage
             HeightRequest = 40
         };
         _btn7Dias.Clicked += async (_, _) => await AplicarFiltroAsync(FiltroFecha.Ultimos7Dias);
+
+        _btn1Mes = new Button
+        {
+            Text = "1 mes",
+            FontAttributes = FontAttributes.Bold,
+            HeightRequest = 40
+        };
+        _btn1Mes.Clicked += async (_, _) => await AplicarFiltroAsync(FiltroFecha.UltimoMes);
 
         _btnTodo = new Button
         {
@@ -67,41 +71,59 @@ public class EstadisticasPage : ContentPage
             },
             ColumnSpacing = 8
         };
-        filaBotones.Add(_btnHoy, 0, 0);
-        filaBotones.Add(_btn7Dias, 1, 0);
+        filaBotones.Add(_btn7Dias, 0, 0);
+        filaBotones.Add(_btn1Mes, 1, 0);
         filaBotones.Add(_btnTodo, 2, 0);
 
         _lblPeriodoActivo = new Label
         {
-            Text = "Período: Todo el historial",
+            Text = "Período: Últimos 7 días",
             FontSize = 12,
             TextColor = paleta.Placeholder
         };
 
+        _lblTasasReferencia = new Label
+        {
+            Text = "Cálculo en Bs. (dólar venta vs. dólar compra)",
+            FontSize = 12,
+            TextColor = paleta.TextoSecundario
+        };
+
         _lblVentas = new Label
         {
-            Text = "Ventas: $0.00 (Bs. 0.00)",
-            FontSize = 16,
+            Text = "Ventas: Bs. 0.00",
+            FontSize = 17,
             FontAttributes = FontAttributes.Bold,
             TextColor = paleta.TextoPrincipal
         };
 
         _lblCostos = new Label
         {
-            Text = "Costo insumos: $0.00 (Bs. 0.00)",
+            Text = "Costo insumos: Bs. 0.00",
             FontSize = 15,
             TextColor = paleta.TextoSecundario
         };
 
         _lblGanancia = new Label
         {
-            Text = "Ganancia neta: $0.00 (Bs. 0.00)",
+            Text = "Ganancia neta: Bs. 0.00",
             FontSize = 18,
             FontAttributes = FontAttributes.Bold,
             TextColor = Colors.LimeGreen
         };
 
         _listaPlatosLayout = new VerticalStackLayout { Spacing = 8 };
+
+        _btnReiniciarBd = new Button
+        {
+            Text = "Reiniciar Base de Datos a Cero",
+            BackgroundColor = Colors.DarkRed,
+            TextColor = Colors.White,
+            FontAttributes = FontAttributes.Bold,
+            HeightRequest = 42,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        _btnReiniciarBd.Clicked += async (_, _) => await ReiniciarBaseDeDatosAsync();
 
         Content = new ScrollView
         {
@@ -123,6 +145,7 @@ public class EstadisticasPage : ContentPage
                     },
                     filaBotones,
                     _lblPeriodoActivo,
+                    _lblTasasReferencia,
                     new Border
                     {
                         BackgroundColor = paleta.FondoTarjeta,
@@ -137,12 +160,13 @@ public class EstadisticasPage : ContentPage
                     },
                     new Label
                     {
-                        Text = "Desglose por Plato (Venta, Costo y Ganancia)",
+                        Text = "Desglose por Plato (en Bs.)",
                         FontSize = 17,
                         FontAttributes = FontAttributes.Bold,
                         TextColor = paleta.TextoPrincipal
                     },
-                    _listaPlatosLayout
+                    _listaPlatosLayout,
+                    _btnReiniciarBd
                 }
             }
         };
@@ -153,6 +177,24 @@ public class EstadisticasPage : ContentPage
         base.OnAppearing();
         AppThemeHelper.AplicarTemaAPagina(this);
         await AplicarFiltroAsync(_filtroActual);
+    }
+
+    private async Task ReiniciarBaseDeDatosAsync()
+    {
+        bool confirmar = await DisplayAlert(
+            "Reiniciar Base de Datos",
+            "Esto borrará TODOS los pedidos, compras, platos, recetas e inventario actuales para empezar desde cero. ¿Continuar?",
+            "Sí, dejar en cero",
+            "Cancelar");
+
+        if (!confirmar)
+            return;
+
+        var (ok, msg) = await _databaseService.ReiniciarBaseDeDatosACeroAsync();
+        await DisplayAlert(ok ? "Listo" : "Error", msg, "OK");
+
+        if (ok)
+            await AplicarFiltroAsync(_filtroActual);
     }
 
     private async Task AplicarFiltroAsync(FiltroFecha filtro)
@@ -168,20 +210,19 @@ public class EstadisticasPage : ContentPage
 
     private static (DateTime? Desde, DateTime? Hasta, string Descripcion) ObtenerRangoFechas(FiltroFecha filtro)
     {
-        DateTime inicioHoy = DateTime.Today;
         DateTime finHoy = DateTime.Today.AddDays(1).AddTicks(-1);
 
         return filtro switch
         {
-            FiltroFecha.Hoy => (
-                inicioHoy,
-                finHoy,
-                $"Hoy ({inicioHoy:dd/MM/yyyy})"
-            ),
             FiltroFecha.Ultimos7Dias => (
-                inicioHoy.AddDays(-6),
+                DateTime.Today.AddDays(-6),
                 finHoy,
-                $"Últimos 7 días ({inicioHoy.AddDays(-6):dd/MM/yyyy} - {inicioHoy:dd/MM/yyyy})"
+                $"Últimos 7 días ({DateTime.Today.AddDays(-6):dd/MM/yyyy} - {DateTime.Today:dd/MM/yyyy})"
+            ),
+            FiltroFecha.UltimoMes => (
+                DateTime.Today.AddMonths(-1),
+                finHoy,
+                $"Último mes ({DateTime.Today.AddMonths(-1):dd/MM/yyyy} - {DateTime.Today:dd/MM/yyyy})"
             ),
             _ => (
                 null,
@@ -195,25 +236,22 @@ public class EstadisticasPage : ContentPage
     {
         var paleta = AppThemeHelper.ObtenerTemaActual();
 
-        EstilizarBoton(_btnHoy, _filtroActual == FiltroFecha.Hoy, paleta);
-        EstilizarBoton(_btn7Dias, _filtroActual == FiltroFecha.Ultimos7Dias, paleta);
-        EstilizarBoton(_btnTodo, _filtroActual == FiltroFecha.Todo, paleta);
+        EstilizarBoton(_btn7Dias, _filtroActual == FiltroFecha.Ultimos7Dias, paleta.FondoTarjeta, paleta.TextoPrincipal);
+        EstilizarBoton(_btn1Mes, _filtroActual == FiltroFecha.UltimoMes, paleta.FondoTarjeta, paleta.TextoPrincipal);
+        EstilizarBoton(_btnTodo, _filtroActual == FiltroFecha.Todo, paleta.FondoTarjeta, paleta.TextoPrincipal);
     }
 
-    private static void EstilizarBoton(Button boton, bool activo, dynamic paleta)
+    private static void EstilizarBoton(Button boton, bool activo, Color fondoTarjeta, Color textoPrincipal)
     {
-        boton.BackgroundColor = activo ? Colors.Teal : paleta.FondoTarjeta;
-        boton.TextColor = activo ? Colors.White : paleta.TextoPrincipal;
+        boton.BackgroundColor = activo ? Colors.Teal : fondoTarjeta;
+        boton.TextColor = activo ? Colors.White : textoPrincipal;
     }
 
-    private static decimal ObtenerTasaDelDia()
+    private static decimal ObtenerTasaVentaActual()
     {
-        // Cambia "TasaDelDia" por el nombre exacto de clave que guardas en ConfigPage si es diferente
-        string raw = Preferences.Default.Get("TasaDelDia", "1");
-        if (decimal.TryParse(raw, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal tasa) && tasa > 0m)
-            return tasa;
-
-        if (decimal.TryParse(raw, NumberStyles.Any, CultureInfo.CurrentCulture, out tasa) && tasa > 0m)
+        string raw = Preferences.Default.Get(PrefUltimaTasa, "1.00");
+        string normalizado = raw.Trim().Replace(',', '.');
+        if (decimal.TryParse(normalizado, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal tasa) && tasa > 0m)
             return tasa;
 
         return 1m;
@@ -223,20 +261,19 @@ public class EstadisticasPage : ContentPage
     {
         _listaPlatosLayout.Children.Clear();
         var paleta = AppThemeHelper.ObtenerTemaActual();
-        decimal tasaDelDia = ObtenerTasaDelDia();
+        decimal tasaVenta = ObtenerTasaVentaActual();
 
         var stats = await _databaseService.ObtenerEstadisticasGananciasAsync(
-            tasaDelDia: tasaDelDia,
-            ventasEnBolivares: true,
-            comprasEnBolivares: false,
+            tasaDelDia: tasaVenta,
             desde: desde,
             hasta: hasta
         );
 
-        _lblVentas.Text = $"Ventas: ${stats.VentaTotalUSD:F2} (Bs. {stats.VentaTotalBs:F2})";
-        _lblCostos.Text = $"Costo insumos: ${stats.CostoTotalUSD:F2} (Bs. {stats.CostoTotalBs:F2})";
-        _lblGanancia.Text = $"Ganancia neta: ${stats.GananciaTotalUSD:F2} (Bs. {stats.GananciaTotalBs:F2})";
-        _lblGanancia.TextColor = stats.GananciaTotalUSD >= 0 ? Colors.LimeGreen : Colors.IndianRed;
+        _lblTasasReferencia.Text = $"Tasa venta actual: Bs. {tasaVenta:F2} • Costos según tasa de compra en Bs.";
+        _lblVentas.Text = $"Ventas: Bs. {stats.VentaTotalBs:F2} (Ref. ${stats.VentaTotalUSD:F2} USD)";
+        _lblCostos.Text = $"Costo insumos: Bs. {stats.CostoTotalBs:F2} (Ref. ${stats.CostoTotalUSD:F2} USD)";
+        _lblGanancia.Text = $"Ganancia neta: Bs. {stats.GananciaTotalBs:F2} (Ref. ${stats.GananciaTotalUSD:F2} USD)";
+        _lblGanancia.TextColor = stats.GananciaTotalBs >= 0 ? Colors.LimeGreen : Colors.IndianRed;
 
         if (stats.PorPlato.Count == 0)
         {
@@ -251,10 +288,6 @@ public class EstadisticasPage : ContentPage
 
         foreach (var item in stats.PorPlato)
         {
-            decimal ventaBs = item.VentaTotalUSD * stats.TasaAplicada;
-            decimal costoBs = item.CostoTotalUSD * stats.TasaAplicada;
-            decimal gananciaBs = item.GananciaUSD * stats.TasaAplicada;
-
             var tarjeta = new Border
             {
                 BackgroundColor = paleta.FondoTarjeta,
@@ -277,16 +310,16 @@ public class EstadisticasPage : ContentPage
                     },
                     new Label
                     {
-                        Text = $"Venta: ${item.VentaTotalUSD:F2} (Bs. {ventaBs:F2}) • Costo: ${item.CostoTotalUSD:F2} (Bs. {costoBs:F2})",
+                        Text = $"Venta: Bs. {item.VentaTotalBs:F2} • Costo: Bs. {item.CostoTotalBs:F2}",
                         FontSize = 13,
                         TextColor = paleta.TextoSecundario
                     },
                     new Label
                     {
-                        Text = $"Ganancia: ${item.GananciaUSD:F2} (Bs. {gananciaBs:F2})",
+                        Text = $"Ganancia: Bs. {item.GananciaBs:F2} (Ref. ${item.GananciaUSD:F2} USD)",
                         FontSize = 14,
                         FontAttributes = FontAttributes.Bold,
-                        TextColor = item.GananciaUSD >= 0 ? Colors.LimeGreen : Colors.IndianRed
+                        TextColor = item.GananciaBs >= 0 ? Colors.LimeGreen : Colors.IndianRed
                     }
                 }
             };

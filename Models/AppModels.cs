@@ -80,6 +80,8 @@ public class OrderDetail
     public int Cantidad { get; set; }
     public decimal PrecioVentaUSD { get; set; }
     public decimal CostoEstimadoUSD { get; set; }
+    public decimal CostoEstimadoVES { get; set; }
+    public decimal TasaCambioVES { get; set; }
 }
 
 
