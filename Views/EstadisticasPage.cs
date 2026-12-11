@@ -22,7 +22,9 @@ public class EstadisticasPage : ContentPage
     private readonly Button _btnReiniciarBd;
     private readonly Label _lblPeriodoActivo;
     private readonly Label _lblTasasReferencia;
-    private readonly Label _lblVentas;
+    private readonly Label _lblVentasUsd;
+    private readonly Label _lblVentasBs;
+    private readonly Label _lblAcumuladoGeneral;
     private readonly Label _lblCostos;
     private readonly Label _lblGanancia;
     private readonly VerticalStackLayout _listaPlatosLayout;
@@ -89,12 +91,27 @@ public class EstadisticasPage : ContentPage
             TextColor = paleta.TextoSecundario
         };
 
-        _lblVentas = new Label
+        _lblVentasUsd = new Label
         {
-            Text = "Ventas: Bs. 0.00",
+            Text = "Total ventas (USD): $0.00 USD",
+            FontSize = 17,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = Colors.DodgerBlue
+        };
+
+        _lblVentasBs = new Label
+        {
+            Text = "Total ventas (Bs.): Bs. 0.00",
             FontSize = 17,
             FontAttributes = FontAttributes.Bold,
             TextColor = paleta.TextoPrincipal
+        };
+
+        _lblAcumuladoGeneral = new Label
+        {
+            Text = "Acumulado total sistema: $0.00 USD  |  Bs. 0.00",
+            FontSize = 12,
+            TextColor = paleta.Placeholder
         };
 
         _lblCostos = new Label
@@ -155,12 +172,19 @@ public class EstadisticasPage : ContentPage
                         Content = new VerticalStackLayout
                         {
                             Spacing = 6,
-                            Children = { _lblVentas, _lblCostos, _lblGanancia }
+                            Children =
+                            {
+                                _lblVentasUsd,
+                                _lblVentasBs,
+                                _lblAcumuladoGeneral,
+                                _lblCostos,
+                                _lblGanancia
+                            }
                         }
                     },
                     new Label
                     {
-                        Text = "Desglose por Plato (en Bs.)",
+                        Text = "Desglose por Plato (en Bs. y USD)",
                         FontSize = 17,
                         FontAttributes = FontAttributes.Bold,
                         TextColor = paleta.TextoPrincipal
@@ -269,8 +293,16 @@ public class EstadisticasPage : ContentPage
             hasta: hasta
         );
 
+        var statsGeneral = await _databaseService.ObtenerEstadisticasGananciasAsync(
+            tasaDelDia: tasaVenta,
+            desde: null,
+            hasta: null
+        );
+
         _lblTasasReferencia.Text = $"Tasa venta actual: Bs. {tasaVenta:F2} • Costos según tasa de compra en Bs.";
-        _lblVentas.Text = $"Ventas: Bs. {stats.VentaTotalBs:F2} (Ref. ${stats.VentaTotalUSD:F2} USD)";
+        _lblVentasUsd.Text = $"Total ventas (USD): ${stats.VentaTotalUSD:F2} USD";
+        _lblVentasBs.Text = $"Total ventas (Bs.): Bs. {stats.VentaTotalBs:F2}";
+        _lblAcumuladoGeneral.Text = $"Acumulado general: ${statsGeneral.VentaTotalUSD:F2} USD  |  Bs. {statsGeneral.VentaTotalBs:F2}";
         _lblCostos.Text = $"Costo insumos: Bs. {stats.CostoTotalBs:F2} (Ref. ${stats.CostoTotalUSD:F2} USD)";
         _lblGanancia.Text = $"Ganancia neta: Bs. {stats.GananciaTotalBs:F2} (Ref. ${stats.GananciaTotalUSD:F2} USD)";
         _lblGanancia.TextColor = stats.GananciaTotalBs >= 0 ? Colors.LimeGreen : Colors.IndianRed;
@@ -310,7 +342,7 @@ public class EstadisticasPage : ContentPage
                     },
                     new Label
                     {
-                        Text = $"Venta: Bs. {item.VentaTotalBs:F2} • Costo: Bs. {item.CostoTotalBs:F2}",
+                        Text = $"Venta: Bs. {item.VentaTotalBs:F2} (${item.VentaTotalUSD:F2} USD) • Costo: Bs. {item.CostoTotalBs:F2}",
                         FontSize = 13,
                         TextColor = paleta.TextoSecundario
                     },
